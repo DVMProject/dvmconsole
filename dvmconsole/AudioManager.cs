@@ -97,12 +97,20 @@ namespace dvmconsole
         /// </summary>
         public void PlayOneShot(string talkgroupId, byte[] audioData, CancellationToken cancellationToken = default)
         {
+            _ = PlayOneShotAsync(talkgroupId, audioData, cancellationToken);
+        }
+
+        /// <summary>
+        /// Plays local PCM and completes after playback, fallback, and cleanup finish.
+        /// </summary>
+        public Task PlayOneShotAsync(string talkgroupId, byte[] audioData, CancellationToken cancellationToken = default)
+        {
             if (audioData == null || audioData.Length == 0)
-                return;
+                return Task.CompletedTask;
 
             AudioDeviceResolver.AudioDeviceSelection deviceSelection = ResolveTalkgroupOutputDevice(talkgroupId);
 
-            Task.Run(() =>
+            return Task.Run(() =>
             {
                 IWavePlayer player = null;
                 IWaveProvider playbackProvider = null;

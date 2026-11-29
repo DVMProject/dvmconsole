@@ -4823,30 +4823,68 @@ namespace dvmconsole
 
         private void PageRID_Click(object sender, RoutedEventArgs e)
         {
-            DigitalPageWindow pageWindow = new DigitalPageWindow(Codeplug?.Systems);
+            DigitalPageWindow pageWindow = new DigitalPageWindow(Codeplug?.Systems, allowAllSystems: true);
             pageWindow.Owner = this;
             pageWindow.Title = "Page Subscriber";
 
             if (pageWindow.ShowDialog() == true)
             {
-                if (!TryResolvePagingTarget(pageWindow, out PeerSystem fne, out uint sourceId, out uint destinationId))
-                    return;
-
-                IOSP_CALL_ALRT callAlert = new IOSP_CALL_ALRT(destinationId, sourceId);
-
-                RemoteCallData callData = new RemoteCallData
-                {
-                    SrcId = sourceId,
-                    DstId = destinationId,
-                    LCO = P25Defines.TSBK_IOSP_CALL_ALRT
-                };
-
-                byte[] tsbk = new byte[P25Defines.P25_TSBK_LENGTH_BYTES];
-
-                callAlert.Encode(ref tsbk);
-
-                SendPagingCommand(fne, callData, tsbk);
+                List<string> failures = SendPages(pageWindow.SelectedSystems, pageWindow.DstId);
+                if (failures.Count > 0)
+                    MessageBox.Show("Pages were not sent on these systems:\n" + string.Join("\n", failures),
+                        "Paging", MessageBoxButton.OK, MessageBoxImage.Warning);
             }
+        }
+
+        /// <summary>
+        /// Sends once per explicit system target using that system's RID and connection.
+        /// A disconnected target does not prevent delivery attempts to the other selected systems.
+        /// </summary>
+        private List<string> SendPages(IReadOnlyList<Codeplug.System> systems, string destination)
+        {
+            var failures = new List<string>();
+            if (systems == null || systems.Count == 0)
+                return new List<string> { "No systems selected." };
+
+            foreach (Codeplug.System system in systems.Distinct())
+            {
+                string error = null;
+                if (isShuttingDown || isReloadingResources || Codeplug?.Systems?.Contains(system) != true)
+                    error = "The system is no longer available in the current codeplug.";
+                else if (DigitalPageWindow.TryValidateRequest(system, destination, out uint sourceId, out uint destinationId, out error))
+                {
+                    FneConnectionEntry entry = GetFneConnectionEntry(system.Name);
+                    if (!IsCurrentFneConnectionEntry(entry) || !ReferenceEquals(entry.SystemConfig, system) ||
+                        !entry.DesiredStarted || !IsFneSystemConnected(system.Name))
+                        error = "FNE disconnected. Connect it before paging.";
+                    else
+                    {
+                        try
+                        {
+                            byte[] tsbk = new byte[P25Defines.P25_TSBK_LENGTH_BYTES];
+                            new IOSP_CALL_ALRT(destinationId, sourceId).Encode(ref tsbk);
+                            entry.Peer.SendP25TSBK(new RemoteCallData
+                            {
+                                SrcId = sourceId,
+                                DstId = destinationId,
+                                LCO = P25Defines.TSBK_IOSP_CALL_ALRT
+                            }, tsbk);
+                            Log.WriteLine($"({system.Name}) Page sent from Console RID {sourceId} to RID {destinationId} via configured peer {system.PeerId}.");
+                        }
+                        catch (Exception ex)
+                        {
+                            Log.WriteWarning($"({system.Name}) Page send failed for RID {destinationId}: {ex.Message}");
+                            error = "Send failed. Check the system connection.";
+                        }
+                    }
+                }
+                if (error != null)
+                {
+                    failures.Add($"{system?.Name ?? "Unknown system"}: {error}");
+                    Log.WriteWarning($"({system?.Name}) Page not sent: {error}");
+                }
+            }
+            return failures;
         }
 
         /// <summary>
