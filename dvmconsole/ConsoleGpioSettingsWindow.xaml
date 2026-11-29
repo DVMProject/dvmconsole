@@ -1,0 +1,129 @@
+<!--
+SPDX-License-Identifier: AGPL-3.0-only
+Digital Voice Modem - Desktop Dispatch Console
+AGPLv3 Open Source. Use is subject to license terms.
+DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
+
+@package DVM / Desktop Dispatch Console
+@license AGPLv3 License (https://opensource.org/licenses/AGPL-3.0)
+
+Copyright (C) 2026 DVMProject Authors
+-->
+<Window x:Class="dvmconsole.ConsoleGpioSettingsWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes"
+        Title="Console GPIO"
+        Width="760"
+        Height="700"
+        MinWidth="640"
+        MinHeight="500"
+        WindowStartupLocation="CenterOwner"
+        Style="{StaticResource MaterialDesignWindow}"
+        Background="{DynamicResource MaterialDesignPaper}"
+        FontFamily="{DynamicResource MaterialDesignFont}"
+        TextElement.Foreground="{DynamicResource MaterialDesignBody}"
+        Icon="/dvmconsole;component/Assets/config.png">
+    <Grid Margin="20">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+        <Grid x:Name="SettingsPanel">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+            </Grid.RowDefinitions>
+            <StackPanel>
+                <DockPanel Margin="0,0,0,12">
+                    <Label Content="_COM port" Target="{Binding ElementName=PortComboBox}"
+                           Width="70" VerticalAlignment="Center" />
+                    <Button DockPanel.Dock="Right" Content="_Refresh" Margin="12,0,0,0"
+                            Click="RefreshPorts_Click" Style="{StaticResource MaterialDesignOutlinedButton}" />
+                    <ComboBox x:Name="PortComboBox" DisplayMemberPath="Name" SelectedValuePath="Port"
+                              AutomationProperties.Name="COM port" />
+                </DockPanel>
+                <CheckBox x:Name="StartupTestCheckBox" Margin="0,0,0,12"
+                          Content="Test relays 1-8 on Console startup" />
+                <TextBlock x:Name="ConnectionText" Margin="0,0,0,12" TextWrapping="Wrap" />
+            </StackPanel>
+            <Grid Grid.Row="1">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="200" />
+                    <ColumnDefinition Width="16" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <ListBox x:Name="RelayList" AutomationProperties.Name="Relays">
+                    <ListBox.ItemTemplate>
+                        <DataTemplate>
+                            <StackPanel Margin="0,4">
+                                <TextBlock Text="{Binding Label}" FontWeight="SemiBold" />
+                                <TextBlock Text="{Binding Summary}" MaxWidth="170" TextTrimming="CharacterEllipsis"
+                                           ToolTip="{Binding Summary}" Opacity="0.75" />
+                            </StackPanel>
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+                <ContentControl Grid.Column="2" Content="{Binding SelectedItem, ElementName=RelayList}"
+                                HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch">
+                    <ContentControl.ContentTemplate>
+                        <DataTemplate>
+                            <DockPanel>
+                                <StackPanel DockPanel.Dock="Top" Margin="0,0,0,8">
+                                    <DockPanel>
+                                        <Button DockPanel.Dock="Right" Content="{Binding TestLabel}"
+                                                Click="TestRelay_Click" Style="{StaticResource MaterialDesignOutlinedButton}" />
+                                        <TextBlock Text="{Binding Label}" FontSize="17" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                    </DockPanel>
+                                    <TextBlock Margin="0,8,0,2" TextWrapping="Wrap"
+                                               Text="Any checked trigger turns this relay on. Clear all to leave it unused." />
+                                </StackPanel>
+                                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                                    <ItemsControl ItemsSource="{Binding GroupedTriggers}">
+                                        <ItemsControl.GroupStyle>
+                                            <GroupStyle>
+                                                <GroupStyle.HeaderTemplate>
+                                                    <DataTemplate>
+                                                        <DockPanel Margin="0,8,8,7">
+                                                            <TextBlock DockPanel.Dock="Left" Text="{Binding Name}" Margin="0,0,12,0"
+                                                                       FontSize="14" FontWeight="SemiBold" />
+                                                            <Border Height="1" VerticalAlignment="Center"
+                                                                    Background="{DynamicResource MaterialDesignDivider}" />
+                                                        </DockPanel>
+                                                    </DataTemplate>
+                                                </GroupStyle.HeaderTemplate>
+                                            </GroupStyle>
+                                        </ItemsControl.GroupStyle>
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <StackPanel Margin="0,0,8,5">
+                                                    <CheckBox Content="{Binding Label}" FontWeight="SemiBold"
+                                                              IsChecked="{Binding IsSelected, Mode=TwoWay}" />
+                                                    <TextBlock Text="{Binding Description}" Margin="24,0,0,0"
+                                                               FontSize="12" Opacity="0.75" TextWrapping="Wrap" />
+                                                </StackPanel>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </ScrollViewer>
+                            </DockPanel>
+                        </DataTemplate>
+                    </ContentControl.ContentTemplate>
+                </ContentControl>
+            </Grid>
+        </Grid>
+        <Grid Grid.Row="1" Margin="0,12,0,0">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+            <TextBlock x:Name="StatusText" TextWrapping="Wrap" MinHeight="34" />
+            <StackPanel Grid.Row="1" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,8,0,0">
+                <Button x:Name="SaveButton" Content="_Save" Width="84" Margin="0,0,8,0"
+                        Click="Save_Click" IsDefault="True" />
+                <Button Content="Cancel" Width="84" IsCancel="True"
+                        Style="{StaticResource MaterialDesignOutlinedButton}" />
+            </StackPanel>
+        </Grid>
+    </Grid>
+</Window>

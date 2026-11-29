@@ -112,6 +112,14 @@ Opens the Audio Settings window.
 
 See **Audio Settings** for details.
 
+## Console GPIO
+
+Select the USB controller's COM port, then select a relay and check the triggers that should turn it on. Any checked trigger activates the relay. Clear all triggers to leave it unused, or select **Disabled** as the COM port to turn off automatic relay control. **Save** stores these settings in the current Console profile.
+
+**Any TX** covers PTT, alerts, QCII, DTMF, and patch forwarding. **Transmit Error Popup** holds the relay while a transmit error dialog is open. **FNE Disconnected** stays on while any configured FNE is stopped or disconnected and clears when all are connected. **FNE Connection Change** pulses on each connect or disconnect.
+
+**Test relay** pulses the selected relay on the selected port, including unused relays. If the port is already active, Console resumes its assigned outputs after the pulse. **Test relays 1-8 on Console startup** runs the sequence once when the controller first connects after launch.
+
 ## Reset Settings
 
 Clears saved user settings.

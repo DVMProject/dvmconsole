@@ -33,19 +33,18 @@ namespace dvmconsole
 
             Log.WriteWarning("PTT start blocked because patch edit mode is active.");
             if (showWarning)
-            {
-                Dispatcher.Invoke(() =>
-                {
-                    MessageBox.Show(PATCH_EDIT_PTT_BLOCKED_MESSAGE, "Patch Editing Active", MessageBoxButton.OK, MessageBoxImage.Warning);
-                });
-            }
+                ShowConsoleTransmitError(PATCH_EDIT_PTT_BLOCKED_MESSAGE, "Patch Editing Active");
 
             return false;
         }
 
         private bool CanStartChannelPtt(ChannelBox channel)
         {
-            return CanStartChannelPtt(channel, showWarning: true);
+            int popupVersion = transmitErrorVersion;
+            bool canStart = CanStartChannelPtt(channel, showWarning: true);
+            if (!canStart && popupVersion == transmitErrorVersion)
+                SignalConsoleGpioPttDenied();
+            return canStart;
         }
 
         private bool CanStartChannelPtt(ChannelBox channel, bool showWarning)
@@ -111,10 +110,7 @@ namespace dvmconsole
                 $"(mode={cpgChannel.Mode}, tgid={cpgChannel.Tgid}, slot={cpgChannel.Slot}): " +
                 fne.DescribeTalkgroupAvailability(cpgChannel));
 
-            Dispatcher.Invoke(() =>
-            {
-                MessageBox.Show(TG_UNAVAILABLE_MESSAGE, "Unavailable Talkgroup", MessageBoxButton.OK, MessageBoxImage.Warning);
-            });
+            ShowConsoleTransmitError(TG_UNAVAILABLE_MESSAGE, "Unavailable Talkgroup");
             return false;
         }
 
@@ -153,12 +149,7 @@ namespace dvmconsole
 
             Log.WriteWarning($"TX blocked because FNE system '{normalizedSystemName}' is disconnected.");
             if (showWarning)
-            {
-                Dispatcher.Invoke(() =>
-                {
-                    MessageBox.Show(FNE_DISCONNECTED_MESSAGE, "FNE Disconnected", MessageBoxButton.OK, MessageBoxImage.Warning);
-                });
-            }
+                ShowConsoleTransmitError(FNE_DISCONNECTED_MESSAGE, "FNE Disconnected");
 
             return false;
         }

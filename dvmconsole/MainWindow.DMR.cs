@@ -52,8 +52,7 @@ namespace dvmconsole
             {
                 Log.WriteWarning($"DMR TX blocked on {config.Name}: {ex.Message}");
                 if (showWarning)
-                    Dispatcher.Invoke(() => MessageBox.Show(ex.Message, "DMR Transmit Unavailable",
-                        MessageBoxButton.OK, MessageBoxImage.Warning));
+                    ShowConsoleTransmitError(ex.Message, "DMR Transmit Unavailable");
                 return false;
             }
         }

@@ -429,6 +429,7 @@ namespace dvmconsole
             if (entry == null)
                 return;
 
+            SignalConsoleGpioFneChange();
             string status = connected ? "connected" : "disconnected";
             callHistoryWindow?.AddEvent(
                 "FNE",

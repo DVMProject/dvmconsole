@@ -138,8 +138,7 @@ namespace dvmconsole
             {
                 Log.WriteWarning($"NXDN TX blocked on {config.Name}: {ex.Message}");
                 if (showWarning)
-                    Dispatcher.Invoke(() => System.Windows.MessageBox.Show(ex.Message, "NXDN Transmit Unavailable",
-                        System.Windows.MessageBoxButton.OK, System.Windows.MessageBoxImage.Warning));
+                    ShowConsoleTransmitError(ex.Message, "NXDN Transmit Unavailable");
                 return false;
             }
         }

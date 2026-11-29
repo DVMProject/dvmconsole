@@ -54,8 +54,7 @@ namespace dvmconsole
 
             Log.WriteWarning($"({config.System}) P25 TX blocked on {config.Name}: {error}");
             if (showWarning)
-                Dispatcher.Invoke(() => MessageBox.Show($"{config.Name}: {error}", "P25 Transmit Unavailable",
-                    MessageBoxButton.OK, MessageBoxImage.Warning));
+                ShowConsoleTransmitError($"{config.Name}: {error}", "P25 Transmit Unavailable");
             return false;
         }
 

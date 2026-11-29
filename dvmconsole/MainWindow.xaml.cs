@@ -262,6 +262,7 @@ namespace dvmconsole
         private sealed class GeneratedTonePayload
         {
             public byte[] PcmData { get; set; } = Array.Empty<byte>();
+            public ConsoleGpioTrigger GpioTrigger { get; init; } = ConsoleGpioTrigger.AlertToneTx;
             public ushort?[] P25ToneFrequenciesByFrame { get; set; } = Array.Empty<ushort?>();
             public bool[] SuppressP25ToneDetectionByFrame { get; set; } = Array.Empty<bool>();
         }
@@ -1511,6 +1512,8 @@ namespace dvmconsole
                         channelBox.IsRxOnly = channel.RxOnly;
                         ApplyP25TransmitKey(channelBox, channel);
                         channelBox.CanStartPtt = CanStartChannelPtt;
+                        channelBox.ShowTransmitError = (message, title) =>
+                            ShowConsoleTransmitError(message, title, MessageBoxImage.Error);
                         channelBox.HasTransmitKey = () => channel.GetChannelMode() switch
                         {
                             Codeplug.ChannelMode.NXDN => HasNxdnKey(channel),
@@ -2959,7 +2962,7 @@ namespace dvmconsole
             }
             catch (Exception ex)
             {
-                MessageBox.Show($"Failed to generate alert tone: {ex.Message}", "Error", MessageBoxButton.OK, MessageBoxImage.Error);
+                ShowConsoleTransmitError($"Failed to generate alert tone: {ex.Message}", "Error", MessageBoxImage.Error);
                 Log.StackTrace(ex, false);
             }
         }
@@ -2980,7 +2983,7 @@ namespace dvmconsole
             }
             catch (Exception ex)
             {
-                MessageBox.Show($"Failed to generate channel hold tone: {ex.Message}", "Error", MessageBoxButton.OK, MessageBoxImage.Error);
+                ShowConsoleTransmitError($"Failed to generate channel hold tone: {ex.Message}", "Error", MessageBoxImage.Error);
                 Log.StackTrace(ex, false);
             }
         }
@@ -3005,7 +3008,7 @@ namespace dvmconsole
 
             if (string.IsNullOrWhiteSpace(filePath) || !File.Exists(filePath))
             {
-                MessageBox.Show("Alert file not set or file not found.", "Alert", MessageBoxButton.OK, MessageBoxImage.Warning);
+                ShowConsoleTransmitError("Alert file not set or file not found.", "Alert");
                 return false;
             }
 
@@ -3019,11 +3022,12 @@ namespace dvmconsole
                     clearPageStateAfterSend: !forHold,
                     sendStartSignal: !forHold,
                     "Alert Tone",
+                    ConsoleGpioTrigger.AlertToneTx,
                     includeArmedGroups: !forHold && targetChannel == null);
             }
             catch (Exception ex)
             {
-                MessageBox.Show($"Failed to process alert tone: {ex.Message}", "Error", MessageBoxButton.OK, MessageBoxImage.Error);
+                ShowConsoleTransmitError($"Failed to process alert tone: {ex.Message}", "Error", MessageBoxImage.Error);
                 Log.StackTrace(ex, false);
                 return false;
             }
@@ -3166,6 +3170,7 @@ namespace dvmconsole
                 clearPageStateAfterSend,
                 sendStartSignal,
                 "Tone Presets",
+                ConsoleGpioTrigger.QciiTx,
                 includeArmedGroups: clearPageStateAfterSend);
         }
 
@@ -3176,10 +3181,11 @@ namespace dvmconsole
             bool clearPageStateAfterSend,
             bool sendStartSignal,
             string messageTitle,
+            ConsoleGpioTrigger gpioTrigger,
             bool includeArmedGroups = false)
         {
             return await SendGeneratedTonePayloadAsync(
-                new GeneratedTonePayload { PcmData = pcmData },
+                new GeneratedTonePayload { PcmData = pcmData, GpioTrigger = gpioTrigger },
                 requestedChannels,
                 logLabel,
                 clearPageStateAfterSend,
@@ -3428,6 +3434,7 @@ namespace dvmconsole
                 clearPageStateAfterSend,
                 sendStartSignal,
                 "DTMF Presets",
+                ConsoleGpioTrigger.DtmfTx,
                 includeArmedGroups: clearPageStateAfterSend);
         }
 
@@ -3606,6 +3613,7 @@ namespace dvmconsole
                 channel.TxStreamId = fne.NewStreamId();
                 toneStreamId = channel.TxStreamId;
                 txStarted = true;
+                gpioToneTransmissions[channel] = (toneStreamId, payload.GpioTrigger);
                 Log.WriteLine($"({system.Name}) {channel.ChannelMode.ToUpperInvariant()} Traffic *{logLabel,-14}* TGID {channel.DstId} [STREAM ID {channel.TxStreamId}]");
                 channel.VolumeMeterLevel = 0;
 
@@ -3684,6 +3692,8 @@ namespace dvmconsole
                     {
                         if (txStarted && channel.TxStreamId == toneStreamId)
                             TryResourceCleanup(() => ResetChannel(channel));
+                        if (gpioToneTransmissions.TryGetValue(channel, out var tone) && tone.StreamId == toneStreamId)
+                            gpioToneTransmissions.Remove(channel);
                         channel.VolumeMeterLevel = 0;
                         if (clearPageStateAfterSend || cancellationToken.IsCancellationRequested)
                             channel.PageState = false;
@@ -4097,6 +4107,7 @@ namespace dvmconsole
             try
             {
                 // Keep the Dispatcher running while workers finish their UI cleanup.
+                await StopConsoleGpioAsync();
                 if (maintainenceTask != null)
                     await maintainenceTask;
                 await resourceReloadTask;
@@ -4642,6 +4653,7 @@ namespace dvmconsole
                 return;
 
             AddConsoleEventHistoryEntry("Console started");
+            await ConfigureConsoleGpioAsync(testOnStartup: true);
 
             // set background configuration
             menuDarkMode.IsChecked = settingsManager.DarkMode;
@@ -6101,7 +6113,7 @@ namespace dvmconsole
             Codeplug.System system = Codeplug.GetSystemForChannel(e.ConfiguredChannel);
             if (system == null)
             {
-                MessageBox.Show($"{e.ChannelName} refers to an {INVALID_SYSTEM} {e.SystemName}. {PLEASE_CHECK_CODEPLUG}", "Error", MessageBoxButton.OK, MessageBoxImage.Error);
+                ShowConsoleTransmitError($"{e.ChannelName} refers to an {INVALID_SYSTEM} {e.SystemName}. {PLEASE_CHECK_CODEPLUG}", "Error", MessageBoxImage.Error);
                 e.IsSelected = false;
                 selectedChannelsManager.RemoveSelectedChannel(e);
                 return;
@@ -6111,7 +6123,7 @@ namespace dvmconsole
             if (cpgChannel == null)
             {
                 // bryanb: this should actually never happen...
-                MessageBox.Show($"{e.ChannelName} refers to an {INVALID_CODEPLUG_CHANNEL}. {PLEASE_CHECK_CODEPLUG}", "Error", MessageBoxButton.OK, MessageBoxImage.Error);
+                ShowConsoleTransmitError($"{e.ChannelName} refers to an {INVALID_CODEPLUG_CHANNEL}. {PLEASE_CHECK_CODEPLUG}", "Error", MessageBoxImage.Error);
                 e.IsSelected = false;
                 selectedChannelsManager.RemoveSelectedChannel(e);
                 return;
@@ -6122,13 +6134,15 @@ namespace dvmconsole
             {
                 if (TryHandleDisconnectedFneEndpoint(e, system, $"PTT click {e.ChannelName}"))
                 {
+                    if (e.PttState)
+                        SignalConsoleGpioPttDenied();
                     e.PttState = false;
                     e.VolumeMeterLevel = 0;
                     ResetChannel(e);
                     return;
                 }
 
-                MessageBox.Show($"{e.ChannelName} has a {ERR_INVALID_FNE_REF}. {PLEASE_RESTART_CONSOLE}", "Error", MessageBoxButton.OK, MessageBoxImage.Error);
+                ShowConsoleTransmitError($"{e.ChannelName} has a {ERR_INVALID_FNE_REF}. {PLEASE_RESTART_CONSOLE}", "Error", MessageBoxImage.Error);
                 e.IsSelected = false;
                 selectedChannelsManager.RemoveSelectedChannel(e);
                 return;
@@ -6160,6 +6174,7 @@ namespace dvmconsole
 
                 if (!ValidateP25Transmit(cpgChannel, e))
                 {
+                    SignalConsoleGpioPttDenied();
                     e.PttState = false;
                     ResetChannel(e);
                     e.VolumeMeterLevel = 0;
@@ -7117,6 +7132,7 @@ namespace dvmconsole
         /// </summary>
         private void StartPatchPttGroup(string groupName, List<SettingsManager.PatchTalkgroupMember> members)
         {
+            int popupVersion = transmitErrorVersion;
             StopPatchPttGroup(groupName);
             EnsureAudioInputCaptureHealthy("patch PTT start");
             bool clearedRxPlaybackForTransmit = false;
@@ -7188,6 +7204,9 @@ namespace dvmconsole
                     };
                 }
             }
+
+            if (!clearedRxPlaybackForTransmit && popupVersion == transmitErrorVersion)
+                SignalConsoleGpioPttDenied();
         }
 
         /// <summary>

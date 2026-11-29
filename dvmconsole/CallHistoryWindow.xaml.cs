@@ -185,6 +185,8 @@ namespace dvmconsole
         private readonly Dictionary<CallEntry, Action> pageAcknowledgements = new Dictionary<CallEntry, Action>();
         private DispatcherTimer pageHighlightTimer;
 
+        internal bool HasUnacknowledgedPages => pageHighlights.Count > 0;
+
         /*
         ** Properties
         */

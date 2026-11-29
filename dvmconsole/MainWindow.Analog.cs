@@ -40,8 +40,7 @@ namespace dvmconsole
                 "Analog scrambler_code must be 0 (off) or 2 through 16. Code 1's frequency is unknown.";
             Log.WriteWarning($"Analog TX blocked on {config.Name}: {message}");
             if (showWarning)
-                Dispatcher.Invoke(() => System.Windows.MessageBox.Show(message, "Analog Transmit Unavailable",
-                    System.Windows.MessageBoxButton.OK, System.Windows.MessageBoxImage.Warning));
+                ShowConsoleTransmitError(message, "Analog Transmit Unavailable");
             return false;
         }
 
