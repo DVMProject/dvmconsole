@@ -37,13 +37,13 @@ if (Test-Path -LiteralPath $output) {
     throw "OutputDirectory already exists. Choose a new directory: $output"
 }
 $null = New-Item -ItemType Directory -Path $output
-Set-Content -LiteralPath (Join-Path $output 'release-version.txt') -Value $releaseVersion -Encoding ascii
 $publish = Join-Path $output 'publish'
 $build = Join-Path $output 'build'
 
 & dotnet publish (Join-Path $repo 'dvmconsole\DVMConsole.csproj') `
-    -c Release "-p:Platform=$Architecture" "-p:PlatformTarget=$Architecture" `
+    -c Release -r "win-$Architecture" "-p:Platform=$Architecture" "-p:PlatformTarget=$Architecture" `
     '-p:SelfContained=false' '-p:PublishSingleFile=false' '-p:PublishTrimmed=false' `
+    '-p:DebugType=None' '-p:DebugSymbols=false' `
     "-p:OutputPath=$build" "-p:PublishDir=$publish" "-p:VocoderSourceDirectory=$native\." `
     --verbosity minimal
 if ($LASTEXITCODE -ne 0) { throw 'Release publish failed; no ZIP was created.' }
@@ -78,11 +78,10 @@ foreach ($tone in @('alert1', 'alert2', 'alert3', 'emergency', 'hold')) {
 }
 $required += @($sources.Keys)
 $required = @($required | Sort-Object -Unique)
-$allowed = $required + @('DVMConsole.pdb', 'fnecore.pdb')
 $files = @(Get-ChildItem -LiteralPath $publish -Recurse -File -Force)
 foreach ($file in $files) {
     $relative = $file.FullName.Substring($publish.Length + 1)
-    if ($relative -notin $allowed) {
+    if ($relative -notin $required) {
         throw "Unexpected release content: $relative. No ZIP was created."
     }
 }
@@ -117,17 +116,7 @@ $readme = [IO.File]::ReadAllText($readmePath).Replace('(dvmconsole/Docs/', '(Doc
 $readme = $readme.Replace('(./repo/Screenshot-3.png)', '(https://github.com/DVMProject/dvmconsole/raw/HEAD/repo/Screenshot-3.png)')
 [IO.File]::WriteAllText($readmePath, $readme, [Text.UTF8Encoding]::new($false))
 
-$hashes = @($files | Sort-Object FullName | ForEach-Object {
-    [ordered]@{
-        file = $_.FullName.Substring($publish.Length + 1)
-        sha256 = (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash
-    }
-})
-$hashes | ConvertTo-Json -Depth 3 | Set-Content -LiteralPath (Join-Path $output 'files.sha256.json') -Encoding UTF8
 $zip = Join-Path $output "DVMConsole-$releaseVersion-win-$Architecture.zip"
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 [IO.Compression.ZipFile]::CreateFromDirectory($publish, $zip)
-$zipHash = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash
-"$zipHash  $([IO.Path]::GetFileName($zip))" | Set-Content -LiteralPath "$zip.sha256" -Encoding ASCII
 Write-Output "Release ZIP: $zip"
-Write-Output "SHA256: $zipHash"

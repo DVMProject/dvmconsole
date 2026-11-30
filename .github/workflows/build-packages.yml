@@ -4,8 +4,6 @@
 name: Build Console packages
 
 on:
-  push:
-    branches: ['r*_dev']
   workflow_dispatch:
     inputs:
       stable_release:
@@ -81,27 +79,11 @@ jobs:
         run: |
           ./scripts/Publish-Release.ps1 -Architecture '${{ matrix.architecture }}' -VocoderSourceDirectory "$env:GITHUB_WORKSPACE/artifacts/vocoder-build/Release" -OutputDirectory "$env:GITHUB_WORKSPACE/artifacts/packages/win-${{ matrix.architecture }}"
 
-      - name: Include native source and build revisions
-        run: |
-          $package = "$env:GITHUB_WORKSPACE/artifacts/packages/win-${{ matrix.architecture }}"
-          git -C artifacts/dvmvocoder archive --format=zip --output "$package/dvmvocoder-source.zip" HEAD
-          if ($LASTEXITCODE -ne 0) { throw 'Vocoder source archive failed.' }
-          $hash = (Get-FileHash "$package/dvmvocoder-source.zip" -Algorithm SHA256).Hash
-          "$hash  dvmvocoder-source.zip" | Set-Content "$package/dvmvocoder-source.zip.sha256" -Encoding ascii
-          $core = git -C fnecore rev-parse HEAD
-          if ($LASTEXITCODE -ne 0) { throw 'Cannot identify FNECore revision.' }
-          @("Console: $env:GITHUB_SHA", "FNECore: $core", "dvmvocoder: $env:VOCODER_REVISION", 'Architecture: ${{ matrix.architecture }}', 'Requires the matching .NET 10 Desktop Runtime.') | Set-Content "$package/build-info.txt" -Encoding utf8
-
       - name: Upload downloadable package
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: DVMConsole-win-${{ matrix.architecture }}-${{ github.sha }}
-          path: |
-            artifacts/packages/win-${{ matrix.architecture }}/*.zip
-            artifacts/packages/win-${{ matrix.architecture }}/*.sha256
-            artifacts/packages/win-${{ matrix.architecture }}/build-info.txt
-            artifacts/packages/win-${{ matrix.architecture }}/release-version.txt
-            artifacts/packages/win-${{ matrix.architecture }}/files.sha256.json
+          name: DVMConsole-win-${{ matrix.architecture }}
+          path: artifacts/packages/win-${{ matrix.architecture }}/DVMConsole-*-win-${{ matrix.architecture }}.zip
           if-no-files-found: error
           compression-level: 0
           retention-days: 30
@@ -110,8 +92,9 @@ jobs:
     name: ${{ inputs.stable_release && 'Prepare stable release draft' || 'Publish dev prerelease' }}
     needs: package
     if: >-
-      (github.event_name == 'workflow_dispatch' && inputs.stable_release && github.ref == 'refs/heads/main') ||
-      (!inputs.stable_release && github.ref_type == 'branch' && startsWith(github.ref_name, 'r') && endsWith(github.ref_name, '_dev'))
+      github.event_name == 'workflow_dispatch' &&
+      ((inputs.stable_release && github.ref == 'refs/heads/main') ||
+      (!inputs.stable_release && github.ref_type == 'branch' && startsWith(github.ref_name, 'r') && endsWith(github.ref_name, '_dev')))
     runs-on: windows-2022
     timeout-minutes: 10
     permissions:
@@ -120,7 +103,7 @@ jobs:
       - name: Download this build's packages
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
-          pattern: DVMConsole-win-*-${{ github.sha }}
+          pattern: DVMConsole-win-*
           path: packages
 
       - name: Prepare release and publish dev builds
@@ -131,33 +114,30 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $stable = $env:STABLE_RELEASE -eq 'true'
-          if ($stable -and
-              ($env:GITHUB_EVENT_NAME -ne 'workflow_dispatch' -or $env:GITHUB_REF -ne 'refs/heads/main')) {
+          if ($env:GITHUB_EVENT_NAME -ne 'workflow_dispatch') { throw 'Release publishing requires a manual workflow run.' }
+          if ($stable -and $env:GITHUB_REF -ne 'refs/heads/main') {
             throw 'Stable release drafts must be requested manually from main.'
           }
-          $version = (Get-Content "packages/DVMConsole-win-x86-$env:GITHUB_SHA/release-version.txt" -Raw).Trim()
-          if ($version -cnotmatch '^R[0-9]{2}A[0-9]{2}$') { throw 'Invalid Console release version.' }
+          if (!$stable -and ($env:GITHUB_REF_TYPE -ne 'branch' -or $env:GITHUB_REF_NAME -cnotmatch '^r.*_dev$')) {
+            throw 'Prereleases must be requested from a development branch.'
+          }
+          $x86 = @(Get-ChildItem -LiteralPath 'packages/DVMConsole-win-x86' -File)
+          if ($x86.Count -ne 1 -or $x86[0].Name -cnotmatch '^DVMConsole-(R[0-9]{2}A[0-9]{2})-win-x86\.zip$') {
+            throw 'Expected exactly one versioned x86 Console ZIP.'
+          }
+          $version = $Matches[1]
           $release = New-Item -ItemType Directory -Path release-assets
           foreach ($architecture in @('x86', 'x64')) {
-            $package = "packages/DVMConsole-win-$architecture-$env:GITHUB_SHA"
-            if ((Get-Content "$package/release-version.txt" -Raw).Trim() -cne $version) { throw 'Package versions do not match.' }
-            foreach ($file in @("DVMConsole-$version-win-$architecture.zip", "DVMConsole-$version-win-$architecture.zip.sha256")) {
-              Copy-Item -LiteralPath "$package/$file" -Destination $release.FullName
+            $package = "packages/DVMConsole-win-$architecture"
+            $files = @(Get-ChildItem -LiteralPath $package -File)
+            if ($files.Count -ne 1 -or $files[0].Name -cne "DVMConsole-$version-win-$architecture.zip") {
+              throw 'Expected one matching Console ZIP per architecture.'
             }
-            Copy-Item -LiteralPath "$package/build-info.txt" -Destination "$release/build-info-$architecture.txt"
-            Copy-Item -LiteralPath "$package/files.sha256.json" -Destination "$release/files-$architecture.sha256.json"
+            Copy-Item -LiteralPath $files[0].FullName -Destination $release.FullName
           }
-          $source = "packages/DVMConsole-win-x86-$env:GITHUB_SHA/dvmvocoder-source.zip"
-          $otherSource = "packages/DVMConsole-win-x64-$env:GITHUB_SHA/dvmvocoder-source.zip"
-          if ((Get-FileHash $source).Hash -ne (Get-FileHash $otherSource).Hash) {
-            throw 'Native source archives do not match.'
-          }
-          Copy-Item -LiteralPath $source -Destination $release.FullName
-          Copy-Item -LiteralPath "$source.sha256" -Destination $release.FullName
           $assets = @(Get-ChildItem -LiteralPath $release.FullName -File | ForEach-Object FullName)
-          $shortSha = $env:GITHUB_SHA.Substring(0, 7)
-          $tag = "$version-dev-$shortSha-$env:GITHUB_RUN_ID.$env:GITHUB_RUN_ATTEMPT"
-          $title = "Console $version dev - $shortSha (build $env:GITHUB_RUN_NUMBER.$env:GITHUB_RUN_ATTEMPT)"
+          $tag = "$version-dev-$env:GITHUB_RUN_ID.$env:GITHUB_RUN_ATTEMPT"
+          $title = "Console $version dev (build $env:GITHUB_RUN_NUMBER.$env:GITHUB_RUN_ATTEMPT)"
           $notice = 'Development build for testing, not a stable release.'
           if ($stable) {
             $tag = $version
@@ -175,10 +155,8 @@ jobs:
             ''
             "Download DVMConsole-$version-win-x86.zip or DVMConsole-$version-win-x64.zip and extract the complete ZIP."
             'Install the matching .NET 10 Desktop Runtime. The native vocoder is included.'
-            'Checksums, build revisions, and native vocoder source are attached separately.'
             ''
-            "Branch: $env:GITHUB_REF_NAME"
-            "Console commit: $env:GITHUB_SHA"
+            "Source: [Console and pinned submodules]($env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY/tree/$env:GITHUB_SHA), [native vocoder](https://github.com/DVMProject/dvmvocoder/archive/$env:VOCODER_REVISION.zip)."
             "Build: $env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY/actions/runs/$env:GITHUB_RUN_ID"
           ) | Set-Content release-notes.md -Encoding utf8
           if ($stable) {

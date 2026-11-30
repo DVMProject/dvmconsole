@@ -147,8 +147,8 @@ for testing. Under **Assets**, download
 `DVMConsole-R02A00-win-x86.zip` or `DVMConsole-R02A00-win-x64.zip`, then extract the complete
 ZIP. No GitHub account is required. The native vocoder is already included.
 
-Checksums, the exact build revisions, and the pinned native vocoder source are
-also attached to each release.
+The two architecture ZIPs are the only attached downloads. Source links are in
+the release notes. Development packages are published manually, not on every push.
 
 Install the matching .NET 10 Desktop Runtime as described below. No source build
 is required to use these downloads. ARM64-native packages are not produced.
@@ -165,8 +165,9 @@ From the repository root, use a directory containing the matching native library
 ```
 
 This creates a new directory under `artifacts\packages`, publishes a Release x86
-build, checks required files and native architecture, and creates a ZIP plus a
-SHA256 checksum. It includes the runtime manifests, dependency DLLs, documentation,
+build, checks required files and native architecture, and creates a single ZIP
+without debug symbols or checksum sidecars. It includes the runtime manifests,
+dependency DLLs, documentation,
 project notices, and example configurations. Unexpected files stop packaging.
 Only reviewed example configurations belong in the release; never put real
 credentials in them. The script does not sign or upload the package.
