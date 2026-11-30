@@ -101,6 +101,18 @@ Target TG unavailable on FNE
 
 This validation is per system and applies to P25, DMR, NXDN, and analog resources. DMR checks the 24-bit RID/TGID and timeslot, and blocks non-clear algorithms while encrypted DMR is unavailable. NXDN checks the 16-bit RID/TGID, RAN, and required encryption key. Analog checks the 24-bit RID/TGID and optional voice-inversion code; it does not request an FNE encryption key.
 
+Console also checks the encryption policy announced by that FNE for the target TG:
+
+- **Encryption required:** clear TX is blocked with a warning.
+- **Clear only:** encrypted TX is blocked with a warning.
+- **Selectable:** either TX state is allowed, subject to normal mode and key validation.
+
+This uses the resource's current encryption toggle, not merely whether a key is
+configured. It applies to PTT, tones, and patch transmissions. Analog inversion
+does not satisfy an encryption requirement, and encrypted DMR remains unsupported.
+Older FNEs that do not announce these flags retain the previous behavior. The
+FNE's own ACL enforcement remains authoritative.
+
 ---
 
 # RX Activity

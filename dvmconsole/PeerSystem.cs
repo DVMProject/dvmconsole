@@ -177,6 +177,38 @@ namespace dvmconsole
             return false;
         }
 
+        /// <summary>
+        /// Resolves the active FNE encryption policy for this system and TG, including DMR slot.
+        /// Missing announcements retain the existing permissive startup behavior.
+        /// </summary>
+        public TalkgroupStrapping GetTalkgroupStrapping(Codeplug.Channel channel)
+        {
+            if (peer == null || channel == null || !uint.TryParse(channel.Tgid, out uint talkgroupId))
+                return TalkgroupStrapping.Selectable;
+
+            TalkgroupEntry[] snapshot;
+            try
+            {
+                snapshot = peer.AnnouncedTGs?.ToArray() ?? Array.Empty<TalkgroupEntry>();
+            }
+            catch (InvalidOperationException)
+            {
+                return TalkgroupStrapping.Selectable;
+            }
+            catch (ArgumentException)
+            {
+                return TalkgroupStrapping.Selectable;
+            }
+
+            TalkgroupEntry[] matching = snapshot.Where(entry => entry.ID == talkgroupId).ToArray();
+            if (channel.GetChannelMode() == Codeplug.ChannelMode.DMR &&
+                matching.Any(entry => NormalizeAnnouncedSlot(entry.Slot) is 1 or 2))
+                matching = matching.Where(entry => NormalizeAnnouncedSlot(entry.Slot) == NormalizeChannelSlot(channel.Slot)).ToArray();
+
+            // P25/NXDN/analog use the first matching TG rule without a timeslot, as Host does.
+            return matching.FirstOrDefault(entry => !entry.Invalid)?.Strapping ?? TalkgroupStrapping.Selectable;
+        }
+
         public string DescribeTalkgroupAvailability(Codeplug.Channel channel)
         {
             if (peer == null)

@@ -3585,6 +3585,10 @@ namespace dvmconsole
             if (!ValidateFneConnectionAvailable(system.Name, channel, clearPageStateAfterSend ? current => current.PageState = false : null))
                 return false;
 
+            // Tone preparation can outlive an ACL refresh or encryption toggle change.
+            if (!ValidateTalkgroupAvailability(fne, cpgChannel, channel, clearPageStateAfterSend ? current => current.PageState = false : null))
+                return false;
+
             CancellationTokenSource toneCancelSource = TryStartToneTransmitSession(channel);
             if (toneCancelSource == null)
             {
@@ -7194,7 +7198,7 @@ namespace dvmconsole
                 if (!ValidateFneConnectionAvailable(system.Name, channelBox, null, showWarning: false))
                     continue;
 
-                if (!ValidateTalkgroupAvailability(fne, cpgChannel))
+                if (!ValidateTalkgroupAvailability(fne, cpgChannel, channelBox))
                     continue;
 
                 if (!ValidateP25Transmit(cpgChannel, channelBox))
@@ -7481,7 +7485,7 @@ namespace dvmconsole
                 return 0;
             }
 
-            if (!ValidateTalkgroupAvailability(fne, cpgChannel))
+            if (!ValidateTalkgroupAvailability(fne, cpgChannel, channelBox))
             {
                 Log.WriteWarning($"Patch forward target blocked: {channelBox.ChannelName} ({systemName} TG {tgid}) is unavailable on the FNE.");
                 return 0;
