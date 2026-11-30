@@ -144,7 +144,7 @@ namespace dvmconsole
                 return;
             Dispatcher.Invoke(() =>
             {
-                foreach (ChannelBox channel in selectedChannelsManager.GetSelectedChannels().ToList())
+                foreach (ChannelBox channel in GetReceiveChannels())
                 {
                     Codeplug.Channel config = channel.ConfiguredChannel;
                     Codeplug.System system = config == null ? null : Codeplug.GetSystemForChannel(config);
@@ -155,10 +155,10 @@ namespace dvmconsole
                         continue;
                     bool duplicate = selectedChannelsManager.GetSelectedChannels().Any(other => other.InternalID != channel.InternalID &&
                         ChannelMatchesResource(other, system.Name, config.Tgid) &&
-                        (other.RxStreamId == e.StreamId || other.TxStreamId == e.StreamId));
+                        other.TxStreamId == e.StreamId);
                     if (duplicate || (channel.RxStreamId == e.StreamId && channel.PeerId != e.PeerId))
                         continue;
-                    string statusKey = ResourceIdentity.Build(system.Name, config.Tgid) + "|analog";
+                    string statusKey = BuildReceiveStatusKey(channel);
                     if (!systemStatuses.TryGetValue(statusKey, out SlotStatus status))
                         systemStatuses[statusKey] = status = new SlotStatus();
                     ReceiveCallState.Transition transition = channel.RxCall.Evaluate(e.PeerId, e.StreamId,
@@ -190,7 +190,8 @@ namespace dvmconsole
                                 (!channel.IsEncryptionSelectable || channel.IsTxEncrypted);
                             channel.AnalogRxInverter = decodeScrambledRx ? new AnalogVoiceInversion(config.ScramblerCode) : null;
                             status.RxStart = packetTime;
-                            patchManager.HandleCallStart(system.Name, config.Tgid, e.StreamId, e.SrcId);
+                            if (OwnsReceiveOutput(channel))
+                                patchManager.HandleCallStart(system.Name, config.Tgid, e.StreamId, e.SrcId);
                         }
                         channel.RxCall.Accept(e.PeerId, e.StreamId, e.SrcId);
                         channel.LastPktTime = packetTime;
@@ -204,19 +205,13 @@ namespace dvmconsole
                         {
                             var recording = BeginTarRxRecording(system, config, e.StreamId, e.SrcId, alias,
                                 false, string.Empty, null, packetTime);
-                            channel.RxHistory = new ReceivedCallHistory(e.StreamId,
-                                callHistoryWindow.AddCall(config.Name, (int)e.SrcId, (int)e.DstId, alias, packetTime.ToString("HH:mm:ss"), recording),
-                                channel.AddCall(config.Name, (int)e.SrcId, (int)e.DstId, alias, packetTime.ToString("HH:mm:ss"), recording));
+                            channel.RxHistory = CreateReceiveHistory(channel, e.StreamId, e.SrcId, alias, packetTime, recording);
                             Log.WriteLine($"({system.Name}) Analog Traffic *CALL START     * SRC_ID {e.SrcId} TGID {e.DstId} [STREAM ID {e.StreamId}]");
                         }
                         channel.RxHistory?.UpdateSource(e.StreamId, (int)e.SrcId, alias);
                         if (e.AudioFrameType == AudioFrameType.TERMINATOR)
                         {
-                            EndTarRxRecordingFromChannelState(system, config, channel, status, packetTime);
-                            patchManager.HandleCallEnd(system.Name, config.Tgid, e.StreamId);
-                            ClearReceiveState(channel, status);
-                            channel.AnalogRxInverter = null;
-                            audioManager.ReleaseTalkgroupStream(channel.AudioOutputKey);
+                            EndReceiveCall(channel, system, config, status, packetTime);
                             Log.WriteLine($"({system.Name}) Analog Traffic *CALL END       * SRC_ID {e.SrcId} TGID {e.DstId} [STREAM ID {e.StreamId}]");
                         }
                         else if (AnalogVoicePacketCodec.TryDecode(e.Data, out short[] samples))
@@ -228,10 +223,7 @@ namespace dvmconsole
                             byte[] pcm = new byte[PCM_SAMPLES_LENGTH];
                             Buffer.BlockCopy(samples, 0, pcm, 0, pcm.Length);
                             UpdateVolumeMeterFromSamples(channel, samples, VolumeMeterSource.RadioRx);
-                            if (!ShouldMuteRxPlayback())
-                                audioManager.AddTalkgroupStream(channel.AudioOutputKey, pcm);
-                            AppendTarRxAudio(system.Name, config.Tgid, e.StreamId, pcm);
-                            patchManager.HandleAudio(system.Name, config.Tgid, e.StreamId, e.SrcId, pcm);
+                            OutputReceivedAudio(channel, system.Name, e.StreamId, e.SrcId, pcm);
                         }
                         UpdateTabAudioIndicatorForChannel(channel);
                     }

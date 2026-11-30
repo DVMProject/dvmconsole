@@ -10,6 +10,12 @@ Click a resource card to select or deselect it.
 
 Selected resources are monitored locally. If a receiving resource is deselected while active, local monitoring for that resource stops and the card RX state is cleared.
 
+When the same system/TG is placed on multiple tabs, every selected copy shows RX
+activity and has its own local call history. Matching copies share one audio
+stream, TAR recording, and Event History entry. Deselecting one copy does not
+interrupt another selected copy. Different modes and DMR timeslots are not copies
+of the same receive resource.
+
 Use **Select All/Unselect All** from the toolbar to quickly toggle selected resources.
 
 ---

@@ -24,6 +24,7 @@ namespace dvmconsole
         private readonly CallEntry globalEntry;
         private readonly CallEntry channelEntry;
         private bool ended;
+        internal CallEntry GlobalEntry => globalEntry;
 
         public ReceivedCallHistory(uint streamId, CallEntry globalEntry, CallEntry channelEntry)
         {
@@ -72,11 +73,16 @@ namespace dvmconsole
             globalEntry.BackgroundColor = channelEntry.BackgroundColor = encrypted ? Brushes.Orange : Brushes.LightGreen;
         }
 
-        public void End(bool darkMode)
+        public void End(bool darkMode, bool endGlobal = true)
         {
             ended = true;
-            globalEntry.ForegroundColor = channelEntry.ForegroundColor = darkMode ? Brushes.White : Brushes.Black;
-            globalEntry.BackgroundColor = channelEntry.BackgroundColor = Brushes.Transparent;
+            channelEntry.ForegroundColor = darkMode ? Brushes.White : Brushes.Black;
+            channelEntry.BackgroundColor = Brushes.Transparent;
+            if (endGlobal)
+            {
+                globalEntry.ForegroundColor = channelEntry.ForegroundColor;
+                globalEntry.BackgroundColor = Brushes.Transparent;
+            }
         }
 
         private static void UpdateEntry(CallEntry entry, int sourceId, string alias)

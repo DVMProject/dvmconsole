@@ -1146,6 +1146,7 @@ namespace dvmconsole
             channelsCanvas.Children.Clear();
             elementToTabMap.Clear();
             systemStatuses.Clear();
+            receiveOutputOwners.Clear();
         }
 
         /// <summary>Releases codec and timer ownership after resource activity has stopped.</summary>
@@ -2669,7 +2670,7 @@ namespace dvmconsole
         /// </summary>
         private void ClearReceiveState(ChannelBox channel, SlotStatus slotStatus = null)
         {
-            channel.RxHistory?.End(settingsManager.DarkMode);
+            channel.RxHistory?.End(settingsManager.DarkMode, OwnsReceiveOutput(channel));
             channel.RxCall.End();
             channel.ReceiveCrypto.Reset();
             channel.DmrRx?.Dispose();
@@ -2700,16 +2701,20 @@ namespace dvmconsole
         private void EndReceiveCall(ChannelBox channel, Codeplug.System system, Codeplug.Channel config,
             SlotStatus status, DateTime endTime, bool discardAudio = false)
         {
-            if (channel.RxStreamId != 0 && system != null && config != null)
+            bool ownsOutput = OwnsReceiveOutput(channel);
+            if (ownsOutput && channel.RxStreamId != 0 && system != null && config != null)
             {
                 EndTarRxRecordingFromChannelState(system, config, channel, status, endTime);
                 patchManager.HandleCallEnd(system.Name, config.Tgid, channel.RxStreamId);
             }
             ClearReceiveState(channel, status);
-            if (discardAudio)
-                audioManager.StopTalkgroupStream(channel.AudioOutputKey);
-            else
-                audioManager.ReleaseTalkgroupStream(channel.AudioOutputKey);
+            if (ownsOutput)
+            {
+                if (discardAudio)
+                    audioManager.StopTalkgroupStream(channel.AudioOutputKey);
+                else
+                    audioManager.ReleaseTalkgroupStream(channel.AudioOutputKey);
+            }
             UpdateTabAudioIndicatorForChannel(channel);
         }
 
@@ -2726,11 +2731,14 @@ namespace dvmconsole
             Codeplug.System system = cpgChannel == null ? null : Codeplug?.GetSystemForChannel(channel.ConfiguredChannel);
             SlotStatus slotStatus = FindActiveReceiveStatus(channel, cpgChannel);
 
-            StopGroupTransmissionsForChannel(channel);
+            bool ownsOutput = OwnsReceiveOutput(channel);
+            if (ownsOutput || channel.TxStreamId != 0)
+                StopGroupTransmissionsForChannel(channel);
             StopTonePlaybackForChannel(channel, sendFallbackEndSignal: channel.PageState || channel.HoldState);
             EndTarRxRecordingFromChannelState(system, cpgChannel, channel, slotStatus, DateTime.Now);
             ClearReceiveState(channel, slotStatus);
-            audioManager.StopTalkgroupStream(channel.AudioOutputKey);
+            if (ownsOutput)
+                audioManager.StopTalkgroupStream(channel.AudioOutputKey);
             UpdateTabAudioIndicatorForChannel(channel);
         }
 
@@ -2757,6 +2765,9 @@ namespace dvmconsole
         {
             if (channel == null || cpgChannel == null)
                 return null;
+
+            if (systemStatuses.TryGetValue(BuildReceiveStatusKey(channel), out SlotStatus cardStatus))
+                return cardStatus;
 
             string exactStatusKey = ResourceIdentity.Build(cpgChannel.System, cpgChannel.Tgid) +
                 (cpgChannel.GetChannelMode() == Codeplug.ChannelMode.NXDN ? "|nxdn" :

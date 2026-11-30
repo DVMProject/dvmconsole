@@ -230,10 +230,7 @@ namespace dvmconsole
                         }
 
                         //Log.WriteLine($"PCM BYTE BUFFER {FneUtils.HexDump(pcm)}");
-                        if (!ShouldMuteRxPlayback())
-                            audioManager.AddTalkgroupStream(channel.AudioOutputKey, pcm);
-                        AppendTarRxAudio(sourceSystemName, channel.DstId, e.StreamId, pcm);
-                        patchManager.HandleAudio(sourceSystemName, e.DstId.ToString(), e.StreamId, e.SrcId, pcm);
+                        OutputReceivedAudio(channel, sourceSystemName, e.StreamId, e.SrcId, pcm);
                     }
                 }
             }
@@ -259,7 +256,7 @@ namespace dvmconsole
             {
                 try
                 {
-                foreach (ChannelBox channel in selectedChannelsManager.GetSelectedChannels())
+                foreach (ChannelBox channel in GetReceiveChannels())
                 {
                     if (channel.IsLocalPlayback)
                         continue;
@@ -298,22 +295,15 @@ namespace dvmconsole
                     if (channel.IsOperatorTransmitting)
                         continue;
 
-                    string statusKey = ResourceIdentity.Build(system.Name, cpgChannel.Tgid) + $"|slot:{e.Slot}";
+                    string statusKey = BuildReceiveStatusKey(channel);
                     if (!systemStatuses.ContainsKey(statusKey))
                         systemStatuses[statusKey] = new SlotStatus();
 
                     if (channel.Decoder == null)
                         channel.Decoder = new MBEDecoder(MBE_MODE.DMR_AMBE);
 
-                    // is the Rx stream ID being Rx'ed on another copy of this same resource?
-                    bool duplicateRx = selectedChannelsManager.GetSelectedChannels().Any(other =>
-                        other.InternalID != channel.InternalID &&
-                        other.RxStreamId > 0 &&
-                        other.RxStreamId == e.StreamId &&
-                        ChannelMatchesResource(other, system.Name, cpgChannel.Tgid));
-
                     // is this duplicate traffic?
-                    if (((channel.PeerId > 0 && channel.RxStreamId > 0) && (e.PeerId != channel.PeerId && e.StreamId == channel.RxStreamId)) || duplicateRx)
+                    if ((channel.PeerId > 0 && channel.RxStreamId > 0) && (e.PeerId != channel.PeerId && e.StreamId == channel.RxStreamId))
                     {
                         Log.WriteLine($"({system.Name}) DMRD: Traffic *IGNORE DUP TRAF* PEER {e.PeerId} CALL_START PEER ID {channel.PeerId} SYS {system.Name} SRC_ID {e.SrcId} TGID {e.DstId} ALGID {channel.algId} KID {channel.kId} [STREAM ID {e.StreamId}]");
                         continue;
@@ -369,7 +359,8 @@ namespace dvmconsole
 
                     if (isNewCallStream)
                     {
-                        patchManager.HandleCallStart(system.Name, cpgChannel.Tgid, e.StreamId, e.SrcId);
+                        if (OwnsReceiveOutput(channel))
+                            patchManager.HandleCallStart(system.Name, cpgChannel.Tgid, e.StreamId, e.SrcId);
 
                         channel.IsReceiving = true;
                         channel.IsReceivingEncrypted = dmrCall.IsEncrypted;
@@ -404,9 +395,7 @@ namespace dvmconsole
 
                         if (!isConsoleRid)
                         {
-                            channel.RxHistory = new ReceivedCallHistory(e.StreamId,
-                                callHistoryWindow.AddCall(cpgChannel.Name, (int)e.SrcId, (int)e.DstId, alias, DateTime.Now.ToString("HH:mm:ss"), recording),
-                                channel.AddCall(cpgChannel.Name, (int)e.SrcId, (int)e.DstId, alias, DateTime.Now.ToString("HH:mm:ss"), recording));
+                            channel.RxHistory = CreateReceiveHistory(channel, e.StreamId, e.SrcId, alias, pktTime, recording);
                         }
                         channel.RxHistory?.SetActive(dmrCall.IsEncrypted);
 
@@ -432,20 +421,7 @@ namespace dvmconsole
 
                     if (dmrCall.IsReleased)
                     {
-                        patchManager.HandleCallEnd(system.Name, cpgChannel.Tgid, e.StreamId);
-                        bool isEncrypted = dmrCall.IsEncrypted;
-                        EndTarRxRecording(
-                            system,
-                            cpgChannel,
-                            e.StreamId,
-                            e.SrcId,
-                            alias,
-                            isEncrypted,
-                            DescribeDmrEncryptionAlgorithm(dmrCall.AlgorithmId),
-                            NormalizeEncryptionKeyId(dmrCall.KeyId),
-                            pktTime);
-                        ClearReceiveState(channel, slotStatus);
-                        audioManager.ReleaseTalkgroupStream(channel.AudioOutputKey);
+                        EndReceiveCall(channel, system, cpgChannel, slotStatus, pktTime);
                         
                         // Update tab audio indicator
                         Dispatcher.Invoke(() => UpdateTabAudioIndicatorForChannel(channel));
