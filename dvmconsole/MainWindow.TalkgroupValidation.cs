@@ -52,6 +52,12 @@ namespace dvmconsole
 
         private bool CanStartChannelPtt(ChannelBox channel, bool showWarning)
         {
+            if (App.NoAudio)
+            {
+                if (showWarning)
+                    ShowConsoleTransmitError(App.NO_AUDIO_MESSAGE, "No Local Audio");
+                return false;
+            }
             if (channel == null || channel.IsLocalPlayback)
                 return true;
 

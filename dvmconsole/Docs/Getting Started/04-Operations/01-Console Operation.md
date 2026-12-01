@@ -2,6 +2,12 @@
 
 This page covers common tasks on the main console.
 
+For a VM without audio devices, launch `DVMConsole.exe -noaudio`. The window,
+network patches, scheduled announcements, and TAR recording remain available;
+microphone PTT and local playback are disabled. Saved audio settings are unchanged.
+Keep the Windows session signed in and the machine awake. Locking or disconnecting
+RDP is supported; signing out or an automatic session-logoff policy closes Console.
+
 ---
 
 # Selecting Resources

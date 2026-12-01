@@ -27,6 +27,11 @@ namespace dvmconsole
     {
         public static string USER_PROFILE_PATH_OVERRIDE = string.Empty;
 
+        /// <summary>Disables local audio devices for this process only, not network audio.</summary>
+        public static bool NoAudio { get; private set; }
+
+        internal const string NO_AUDIO_MESSAGE = "Local audio and microphone PTT are disabled by -noaudio. Restart Console without this argument to use audio devices.";
+
         /*
         ** Methods
         */
@@ -51,7 +56,7 @@ namespace dvmconsole
         /// </summary>
         private static void Usage(OptionSet p)
         {
-            string messageBoxText = "[-h | --help] [--userprofile <profile directory>]\r\nOptions:\r\n";
+            string messageBoxText = "[-h | --help] [-noaudio] [--userprofile <profile directory>]\r\nOptions:\r\n";
 
             using (MemoryStream ms = new MemoryStream())
             {
@@ -80,6 +85,7 @@ namespace dvmconsole
             OptionSet options = new OptionSet()
             {
                 { "h|help", "show this message and exit", v => showHelp = v != null },
+                { "noaudio", "disable local audio devices and microphone PTT; keep network audio active", v => NoAudio = v != null },
                 { "userprofile=", "sets the directory containing UserSettings.json and protected local credentials", v => USER_PROFILE_PATH_OVERRIDE = v },
             };
 

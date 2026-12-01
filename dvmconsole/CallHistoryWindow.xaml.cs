@@ -272,6 +272,11 @@ namespace dvmconsole
         private void PlayRecording(CallEntry entry)
         {
             StopPlayback();
+            if (App.NoAudio)
+            {
+                PlaybackStatusText.Text = App.NO_AUDIO_MESSAGE;
+                return;
+            }
             if (entry.Recording == null)
             {
                 PlaybackStatusText.Text = "No TAR recording was captured for this call.";

@@ -62,7 +62,7 @@ namespace dvmconsole
         /// <param name="audioData"></param>
         public void AddTalkgroupStream(string talkgroupId, byte[] audioData)
         {
-            if (audioData == null || audioData.Length == 0)
+            if (App.NoAudio || audioData == null || audioData.Length == 0)
                 return;
 
             lock (talkgroupProvidersSync)
@@ -78,7 +78,7 @@ namespace dvmconsole
         /// </summary>
         public void AddLiveMonitorStream(string talkgroupId, byte[] audioData, TimeSpan maxBufferedDuration)
         {
-            if (audioData == null || audioData.Length == 0)
+            if (App.NoAudio || audioData == null || audioData.Length == 0)
                 return;
 
             lock (talkgroupProvidersSync)
@@ -105,7 +105,7 @@ namespace dvmconsole
         /// </summary>
         public Task PlayOneShotAsync(string talkgroupId, byte[] audioData, CancellationToken cancellationToken = default)
         {
-            if (audioData == null || audioData.Length == 0)
+            if (App.NoAudio || audioData == null || audioData.Length == 0)
                 return Task.CompletedTask;
 
             AudioDeviceResolver.AudioDeviceSelection deviceSelection = ResolveTalkgroupOutputDevice(talkgroupId);

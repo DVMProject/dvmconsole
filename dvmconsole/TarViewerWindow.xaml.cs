@@ -186,6 +186,11 @@ namespace dvmconsole
 
         private void Play_Click(object sender, RoutedEventArgs e)
         {
+            if (App.NoAudio)
+            {
+                SetStatus(App.NO_AUDIO_MESSAGE);
+                return;
+            }
             if (RecordingsGrid.SelectedItem is not TarRecordingListItem item)
                 return;
 

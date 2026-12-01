@@ -350,6 +350,11 @@ namespace dvmconsole
             channelHoldTimer.Enabled = true;
 
             audioManager = new AudioManager(settingsManager);
+            if (App.NoAudio)
+            {
+                Title += " [No Local Audio]";
+                Log.WriteLine("No local audio mode enabled (-noaudio); network audio remains active.");
+            }
             RestartConfiguredInputDevice("startup", showError: true, force: true);
 
             btnGlobalPtt.PreviewMouseLeftButtonDown += btnGlobalPtt_MouseLeftButtonDown;
@@ -3725,7 +3730,7 @@ namespace dvmconsole
 
         private void PlayTalkPermitTone()
         {
-            if (!settingsManager.TalkPermitTone)
+            if (App.NoAudio || !settingsManager.TalkPermitTone)
                 return;
 
             Task.Run(() =>
@@ -4261,7 +4266,7 @@ namespace dvmconsole
 
         private void EnsureAudioInputCaptureHealthy(string reason)
         {
-            if (isShuttingDown)
+            if (App.NoAudio || isShuttingDown)
                 return;
 
             bool shouldRestart;
@@ -4287,7 +4292,7 @@ namespace dvmconsole
 
         private void RestartConfiguredInputDevice(string reason, bool showError = false, bool force = false, bool forceLegacyMme = false, int? legacyInputDeviceOverride = null)
         {
-            if (isShuttingDown)
+            if (App.NoAudio || isShuttingDown)
                 return;
 
             lock (waveInSync)
@@ -5043,6 +5048,12 @@ namespace dvmconsole
         /// <param name="e"></param>
         private void AudioSettings_Click(object sender, RoutedEventArgs e)
         {
+            if (App.NoAudio)
+            {
+                MessageBox.Show(App.NO_AUDIO_MESSAGE, "No Local Audio", MessageBoxButton.OK, MessageBoxImage.Information);
+                return;
+            }
+
             if (audioSettingsWindow == null)
             {
                 List<Codeplug.Zone> zones = Codeplug?.Zones ?? new List<Codeplug.Zone>();
@@ -6158,6 +6169,11 @@ namespace dvmconsole
         /// <param name="e"></param>
         private void ChannelBox_PTTButtonClicked(object sender, ChannelBox e)
         {
+            if (App.NoAudio && e.PttState)
+            {
+                e.PttState = false;
+                return;
+            }
             if (e.IsLocalPlayback)
                 return;
             if (!e.PttState && e.TxStreamId == 0)
@@ -7185,6 +7201,8 @@ namespace dvmconsole
         /// </summary>
         private void StartPatchPttGroup(string groupName, List<SettingsManager.PatchTalkgroupMember> members)
         {
+            if (App.NoAudio)
+                return;
             int popupVersion = transmitErrorVersion;
             StopPatchPttGroup(groupName);
             EnsureAudioInputCaptureHealthy("patch PTT start");
