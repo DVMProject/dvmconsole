@@ -43,8 +43,9 @@ namespace dvmconsole
         private List<ChannelBox> ResolvePrimaryPttTargets()
         {
             ChannelBox primary = selectedChannelsManager.PrimaryChannel;
-            return primary != null ? new List<ChannelBox> { primary } :
-                settingsManager.GlobalPTTKeysAllChannels ? selectedChannelsManager.GetSelectedChannels().ToList() : new();
+            // An unassigned green binding must never fall back to all enabled resources.
+            return primary != null && primary.IsSelected && !primary.IsRxOnly
+                ? new List<ChannelBox> { primary } : new();
         }
 
         private void InitializeKeyboardShortcuts()
@@ -174,6 +175,7 @@ namespace dvmconsole
 
         private void ReleaseAllOperatorPttInputs()
         {
+            ResetConsoleGpioInputs(clearToggle: true);
             ReleaseKeyboardPttSlots();
             globalMousePttTargets.Clear();
             globalPttState = false;
@@ -185,6 +187,7 @@ namespace dvmconsole
         private void RefreshGlobalPttIndicator()
         {
             bool active = globalMousePttTargets.Any(card => card.IsOperatorTransmitting) ||
+                gpioPttTargets.Values.SelectMany(cards => cards).Any(card => card.IsOperatorTransmitting) ||
                 (keyboardPttTargets.TryGetValue(1, out List<ChannelBox> targets) && targets.Any(card => card.IsOperatorTransmitting));
             SetGlobalPttVisualState(active);
         }

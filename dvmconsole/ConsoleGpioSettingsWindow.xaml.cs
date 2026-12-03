@@ -104,17 +104,22 @@ namespace dvmconsole
         };
 
         private readonly RelayRow[] rows;
+        private readonly InputRow[] inputRows;
+        private readonly List<Codeplug.System> systems;
         private readonly Func<string, int, CancellationToken, Task> testRelay;
         private readonly CancellationTokenSource closing = new();
         private readonly DispatcherTimer statusTimer;
 
         internal ConsoleGpioSettingsWindow(ConsoleGpioSettings settings, Func<string, int, CancellationToken, Task> testRelay,
-            Func<string, string> getStatus)
+            Func<string, string> getStatus, IEnumerable<Codeplug.System> systems = null, Func<string, string> getInputStatus = null)
         {
             InitializeComponent();
 
             this.testRelay = testRelay;
+            this.systems = systems?.ToList() ?? new();
             settings = ConsoleGpioSettings.Normalize(settings);
+            inputRows = settings.Inputs.Select((input, index) => new InputRow(index, input, this.systems)).ToArray();
+            InputList.ItemsSource = inputRows;
             rows = settings.RelayTriggers.Select((triggers, index) => new RelayRow(index + 1, triggers)).ToArray();
             RelayList.ItemsSource = rows;
             RelayList.SelectedIndex = 0;
@@ -122,7 +127,11 @@ namespace dvmconsole
             RefreshPorts(settings.PortName);
             ConnectionText.Text = getStatus(SelectedPort);
             statusTimer = new DispatcherTimer(TimeSpan.FromMilliseconds(250), DispatcherPriority.Background,
-                (_, _) => ConnectionText.Text = getStatus(SelectedPort), Dispatcher);
+                (_, _) =>
+                {
+                    ConnectionText.Text = getStatus(SelectedPort);
+                    InputStateText.Text = getInputStatus?.Invoke(SelectedPort) ?? "Switch state is unavailable.";
+                }, Dispatcher);
             statusTimer.Start();
         }
 
@@ -198,11 +207,29 @@ namespace dvmconsole
 
         private void Save_Click(object sender, RoutedEventArgs e)
         {
+            foreach (InputRow input in inputRows.Where(row => row.TargetVisibility == Visibility.Visible))
+            {
+                var targets = input.Target?.AllSystems == true ? systems : systems
+                    .Where(system => ResourceIdentity.SystemMatches(system.Name, input.Target?.SystemName)).ToList();
+                if (input.Target == null || targets.Count == 0)
+                {
+                    StatusText.Text = $"{input.Label}: choose an available target system.";
+                    return;
+                }
+                if (input.Action == ConsoleGpioInputAction.SendPage)
+                    foreach (Codeplug.System system in targets)
+                        if (!DigitalPageWindow.TryValidateRequest(system, input.DestinationRid, out _, out _, out string error))
+                        {
+                            StatusText.Text = $"{input.Label}: {error}";
+                            return;
+                        }
+            }
             Result = ConsoleGpioSettings.Normalize(new ConsoleGpioSettings
             {
                 PortName = SelectedPort,
                 TestOnStartup = StartupTestCheckBox.IsChecked == true,
-                RelayTriggers = rows.Select(relay => relay.SelectedTriggers).ToArray()
+                RelayTriggers = rows.Select(relay => relay.SelectedTriggers).ToArray(),
+                Inputs = inputRows.Select(input => input.ToSettings()).ToArray()
             });
             DialogResult = true;
         }

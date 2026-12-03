@@ -38,16 +38,18 @@ namespace dvmconsole
         FneConnectionChanged = 1 << 12
     }
 
-    /// <summary>Per-profile mapping of Console events to the eight relay outputs.</summary>
+    /// <summary>Per-profile relay triggers and six optional switch-input actions.</summary>
     public sealed class ConsoleGpioSettings
     {
         public const int RelayCount = 8;
+        public const int InputCount = 6;
         private static readonly ConsoleGpioTrigger supportedTriggers =
             Enum.GetValues<ConsoleGpioTrigger>().Aggregate((all, trigger) => all | trigger);
 
         public string PortName { get; set; } = string.Empty;
         public bool TestOnStartup { get; set; }
         public ConsoleGpioTrigger[] RelayTriggers { get; set; }
+        public ConsoleGpioInputSettings[] Inputs { get; set; }
 
         // Earlier profiles stored one numeric function per relay.
         [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
@@ -55,7 +57,11 @@ namespace dvmconsole
 
         internal static ConsoleGpioSettings Normalize(ConsoleGpioSettings settings)
         {
-            ConsoleGpioSettings result = new() { RelayTriggers = new ConsoleGpioTrigger[RelayCount] };
+            ConsoleGpioSettings result = new()
+            {
+                RelayTriggers = new ConsoleGpioTrigger[RelayCount],
+                Inputs = Enumerable.Range(0, InputCount).Select(_ => new ConsoleGpioInputSettings()).ToArray()
+            };
             if (settings == null)
                 return result;
 
@@ -65,6 +71,9 @@ namespace dvmconsole
                 result.PortName = $"COM{number}";
 
             result.TestOnStartup = settings.TestOnStartup;
+            if (settings.Inputs != null)
+                for (int index = 0; index < Math.Min(InputCount, settings.Inputs.Length); index++)
+                    result.Inputs[index] = ConsoleGpioInputSettings.Normalize(settings.Inputs[index]);
             if (settings.RelayTriggers != null)
             {
                 for (int index = 0; index < Math.Min(RelayCount, settings.RelayTriggers.Length); index++)
@@ -92,7 +101,7 @@ namespace dvmconsole
         }
     }
 
-    /// <summary>Owns one serial session and sends complete relay masks off the Dispatcher.</summary>
+    /// <summary>Owns serial I/O off the Dispatcher and queues sequenced switch-input polls.</summary>
     internal sealed class ConsoleGpioController
     {
         private const int ReadTimeoutMs = 600;
@@ -109,9 +118,16 @@ namespace dvmconsole
         private volatile string status;
         private bool startupTestPending;
         private int stopRequested;
+        private readonly Channel<ConsoleGpioInputReport> inputs = Channel.CreateBounded<ConsoleGpioInputReport>(
+            new BoundedChannelOptions(64) { FullMode = BoundedChannelFullMode.DropOldest, SingleWriter = true, SingleReader = true });
+        private volatile ConsoleGpioInputReport latestInputs;
+        private long inputSession;
+        private long inputSequence;
 
         internal string PortName { get; }
         internal string Status => status;
+        internal ConsoleGpioInputReport LatestInputs => latestInputs;
+        internal bool TryReadInputs(out ConsoleGpioInputReport report) => inputs.Reader.TryRead(out report);
 
         internal ConsoleGpioController(string portName, bool testOnStartup)
         {
@@ -147,6 +163,7 @@ namespace dvmconsole
             }
 
             tests.Writer.TryComplete();
+            latestInputs = null;
             stopping.Cancel();
             try { await worker.ConfigureAwait(false); }
             finally { stopping.Dispose(); }
@@ -162,7 +179,9 @@ namespace dvmconsole
                     try
                     {
                         using SerialPort port = CreatePort(PortName);
-                        await OpenAsync(port, cancellation).ConfigureAwait(false);
+                        bool supportsInputs = await OpenAsync(port, cancellation).ConfigureAwait(false);
+                        ++inputSession;
+                        inputSequence = 0;
                         lastError = null;
                         try
                         {
@@ -175,11 +194,13 @@ namespace dvmconsole
                                 Log.WriteLine($"Console GPIO startup test completed on {PortName}.");
                             }
 
-                            status = $"Connected to {PortName}";
-                            await RunConnectedAsync(port, cancellation).ConfigureAwait(false);
+                            status = supportsInputs ? $"Connected to {PortName} - six switch inputs available" :
+                                $"Connected to {PortName} - relay-only firmware; update firmware for switch inputs";
+                            await RunConnectedAsync(port, supportsInputs, cancellation).ConfigureAwait(false);
                         }
                         finally
                         {
+                            latestInputs = null;
                             TryClearOutputs(port);
                         }
                     }
@@ -203,12 +224,13 @@ namespace dvmconsole
             }
             finally
             {
+                latestInputs = null;
                 tests.Writer.TryComplete();
                 FailPendingTests(new IOException("The Console GPIO connection closed."));
             }
         }
 
-        private async Task RunConnectedAsync(SerialPort port, CancellationToken cancellation)
+        private async Task RunConnectedAsync(SerialPort port, bool supportsInputs, CancellationToken cancellation)
         {
             int sentMask = -1;
             long sentAt = 0;
@@ -216,6 +238,9 @@ namespace dvmconsole
             {
                 if (tests.Reader.TryRead(out RelayTest test))
                 {
+                    latestInputs = null;
+                    ++inputSession;
+                    inputSequence = 0;
                     if (test.Cancellation.IsCancellationRequested)
                     {
                         test.Completion.TrySetCanceled(test.Cancellation);
@@ -249,6 +274,15 @@ namespace dvmconsole
                     WriteMask(port, mask);
                     sentMask = mask;
                     sentAt = Stopwatch.GetTimestamp();
+                }
+
+                if (supportsInputs)
+                {
+                    port.WriteLine("INPUTS");
+                    byte inputMask = ConsoleGpioInputProtocol.ParseInputs(port.ReadLine().TrimEnd('\r'));
+                    ConsoleGpioInputReport report = new(inputSession, ++inputSequence, inputMask, Stopwatch.GetTimestamp());
+                    latestInputs = report;
+                    inputs.Writer.TryWrite(report);
                 }
 
                 await Task.Delay(50, cancellation).ConfigureAwait(false);
@@ -286,15 +320,14 @@ namespace dvmconsole
             };
         }
 
-        private static async Task OpenAsync(SerialPort port, CancellationToken cancellation)
+        private static async Task<bool> OpenAsync(SerialPort port, CancellationToken cancellation)
         {
             port.Open();
             // Opening an Uno resets it into the bootloader.
             await Task.Delay(1800, cancellation).ConfigureAwait(false);
             port.DiscardInBuffer();
             port.WriteLine("HELLO");
-            if (port.ReadLine().TrimEnd('\r') != "CONSOLE-GPIO 1 8")
-                throw new IOException("The device did not identify itself as Console GPIO v1.");
+            return ConsoleGpioInputProtocol.SupportsInputs(port.ReadLine().TrimEnd('\r'));
         }
 
         private static async Task PulseAsync(SerialPort port, int relay, CancellationToken cancellation)

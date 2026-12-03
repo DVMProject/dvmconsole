@@ -120,6 +120,22 @@ Select the USB controller's COM port, then select a relay and check the triggers
 
 **Test relay** pulses the selected relay on the selected port, including unused relays. If the port is already active, Console resumes its assigned outputs after the pulse. **Test relays 1-8 on Console startup** runs the sequence once when the controller first connects after launch.
 
+The **Switch Inputs** tab configures six normally open switches on Arduino A0-A5
+to GND, using Console GPIO v2 firmware. All inputs default to **Disabled**. Available
+actions include momentary PTT bindings 1-5, acknowledge received pages, reconnect
+one/all FNEs, send a P25 page to an explicit system/RID, mute local RX, and cancel
+active outgoing tones. PTT never latches; reconnect interrupts calls. Local RX mute
+does not affect TAR, patch forwarding, or alert sounds, and can be cleared from
+the Settings menu. Input actions are suspended while this dialog is open.
+
+One-shot actions require release and another press, with a five-second cooldown
+per action shared across inputs. Holding a switch never repeats an action, and
+presses during cooldown are ignored, not queued. PTT and momentary RX mute are exempt.
+
+Release switches after startup, reconnect, or configuration changes before using
+them. Disconnecting the controller releases its PTT requests without releasing
+other PTT sources. Relay-only v1 firmware remains supported, without switch inputs.
+
 ## Reset Settings
 
 Clears saved user settings.

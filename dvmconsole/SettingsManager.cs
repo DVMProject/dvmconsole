@@ -416,10 +416,6 @@ namespace dvmconsole
         /// <summary>
         /// 
         /// </summary>
-        public bool GlobalPTTKeysAllChannels { get; set; }
-        /// <summary>
-        ///
-        /// </summary>
         public bool TalkPermitTone { get; set; } = false;
         /// <summary>
         /// Flag indicating whether patch enabled state should be restored on startup.
@@ -716,7 +712,6 @@ namespace dvmconsole
 
                 if (loadedSettings != null)
                 {
-                    GlobalPTTKeysAllChannels = loadedSettings.GlobalPTTKeysAllChannels;
                     ShowSystemStatus = loadedSettings.ShowSystemStatus;
                     ShowChannels = loadedSettings.ShowChannels;
                     ShowAlertTones = loadedSettings.ShowAlertTones;

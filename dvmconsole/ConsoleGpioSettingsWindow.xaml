@@ -47,7 +47,9 @@ Copyright (C) 2026 DVMProject Authors
                           Content="Test relays 1-8 on Console startup" />
                 <TextBlock x:Name="ConnectionText" Margin="0,0,0,12" TextWrapping="Wrap" />
             </StackPanel>
-            <Grid Grid.Row="1">
+            <TabControl Grid.Row="1">
+            <TabItem Header="Relay Outputs">
+            <Grid Margin="0,12,0,0">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="200" />
                     <ColumnDefinition Width="16" />
@@ -111,6 +113,47 @@ Copyright (C) 2026 DVMProject Authors
                     </ContentControl.ContentTemplate>
                 </ContentControl>
             </Grid>
+            </TabItem>
+            <TabItem Header="Switch Inputs">
+                <DockPanel Margin="0,12,0,0">
+                    <StackPanel DockPanel.Dock="Top">
+                        <TextBlock Text="Normally open switches between A0-A5 and GND. No external voltage. All inputs default to Disabled."
+                                   TextWrapping="Wrap" Margin="0,0,0,8" />
+                        <TextBlock x:Name="InputStateText" TextWrapping="Wrap" Margin="0,0,0,12" />
+                        <TextBlock Text="One-shot actions require release/repress and have a 5-second cooldown per action, shared across inputs. Early presses are ignored. PTT and momentary mute are exempt."
+                                   TextWrapping="Wrap" Margin="0,0,0,8" />
+                    </StackPanel>
+                    <ScrollViewer VerticalScrollBarVisibility="Auto">
+                        <ItemsControl x:Name="InputList">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Border BorderBrush="{DynamicResource MaterialDesignDivider}" BorderThickness="0,0,0,1" Padding="0,8,8,14">
+                                        <StackPanel>
+                                            <DockPanel Margin="0,0,0,6">
+                                                <TextBlock Text="{Binding Label}" Width="42" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                                <TextBox Text="{Binding Name, UpdateSourceTrigger=PropertyChanged}" MaxLength="80"
+                                                         materialDesign:HintAssist.Hint="Optional input name" AutomationProperties.Name="Input name" />
+                                            </DockPanel>
+                                            <ComboBox ItemsSource="{Binding ActionChoices}" DisplayMemberPath="Label" SelectedValuePath="Action"
+                                                      SelectedValue="{Binding Action, Mode=TwoWay}" AutomationProperties.Name="Input action" />
+                                            <TextBlock Text="{Binding Description}" TextWrapping="Wrap" Opacity="0.75" Margin="0,5,0,4" />
+                                            <StackPanel Visibility="{Binding TargetVisibility}">
+                                                <TextBlock Text="Target system" Margin="0,6,0,3" />
+                                                <ComboBox ItemsSource="{Binding Targets}" DisplayMemberPath="Label"
+                                                          SelectedItem="{Binding Target, Mode=TwoWay}" AutomationProperties.Name="Target system" />
+                                            </StackPanel>
+                                            <TextBox Text="{Binding DestinationRid, UpdateSourceTrigger=PropertyChanged}"
+                                                     Visibility="{Binding PageVisibility}" Margin="0,8,0,0" MaxLength="8"
+                                                     materialDesign:HintAssist.Hint="Destination RID (decimal)" AutomationProperties.Name="Destination RID" />
+                                        </StackPanel>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </ScrollViewer>
+                </DockPanel>
+            </TabItem>
+            </TabControl>
         </Grid>
         <Grid Grid.Row="1" Margin="0,12,0,0">
             <Grid.RowDefinitions>

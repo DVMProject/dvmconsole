@@ -30,11 +30,21 @@ namespace dvmconsole
 
         private async void ConsoleGpioSettings_Click(object sender, RoutedEventArgs e)
         {
-            ConsoleGpioSettingsWindow window = new(settingsManager.ConsoleGpio, TestConsoleGpioRelayAsync, GetConsoleGpioStatus)
+            ResetConsoleGpioInputs(clearToggle: true);
+            ConsoleGpioSettingsWindow window = new(settingsManager.ConsoleGpio, TestConsoleGpioRelayAsync, GetConsoleGpioStatus,
+                Codeplug?.Systems, GetConsoleGpioInputStatus)
             {
                 Owner = this
             };
-            if (window.ShowDialog() != true || isShuttingDown)
+            bool saved;
+            editingConsoleGpioInputs = true;
+            try { saved = window.ShowDialog() == true; }
+            finally
+            {
+                editingConsoleGpioInputs = false;
+                ResetConsoleGpioInputs(clearToggle: true);
+            }
+            if (!saved || isShuttingDown)
                 return;
 
             if (!settingsManager.TrySaveConsoleGpio(window.Result))
@@ -72,6 +82,7 @@ namespace dvmconsole
 
         private async Task StopConsoleGpioAsync()
         {
+            ResetConsoleGpioInputs(clearToggle: true);
             consoleGpioTimer?.Stop();
             ConsoleGpioController controller = consoleGpio;
             if (controller == null)
@@ -103,10 +114,10 @@ namespace dvmconsole
         private string GetConsoleGpioStatus(string port)
         {
             if (port.Length == 0)
-                return "Automatic relay control is disabled.";
+                return "Console GPIO is disabled.";
             if (string.Equals(consoleGpio?.PortName, port, StringComparison.OrdinalIgnoreCase))
                 return consoleGpio.Status;
-            return "Save to enable automatic relay control on this port.";
+            return "Save to enable Console GPIO on this port.";
         }
 
         private void SignalConsoleGpioPttDenied()
@@ -143,6 +154,7 @@ namespace dvmconsole
 
         private void UpdateConsoleGpio(object sender, EventArgs e)
         {
+            ProcessConsoleGpioInputs();
             if (consoleGpio == null)
                 return;
 

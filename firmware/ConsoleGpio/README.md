@@ -1,6 +1,6 @@
 # Console GPIO
 
-Console GPIO provides eight independently controlled relay outputs over USB. The five-color tower light is the first DVMConsole use. A setup can use any subset of the outputs.
+Console GPIO provides eight independently controlled relay outputs and six switch inputs over USB. The five-color tower light is the first DVMConsole use. A setup can use any subset of the outputs and inputs.
 
 ## Tower light
 
@@ -45,7 +45,8 @@ Use 115200 baud, 8N1, and a newline after each command. The Uno can reset when t
 
 | Command | Reply | Behavior |
 | --- | --- | --- |
-| `HELLO` | `CONSOLE-GPIO 1 8` | Reports the protocol version and relay count. |
+| `HELLO` | `CONSOLE-GPIO 2 8 6` | Reports the protocol version, relay count, and switch input count. |
+| `INPUTS` | `INPUTS HH` | Reads debounced switch states; bit 0 is A0 and bit 5 is A5. A set bit means pressed. Does not refresh the output watchdog. |
 | `GET` | `STATE HH` | Reads the current output mask. |
 | `SET 1 ON` | `STATE HH` | Energizes one relay. Channels are numbered 1 through 8. |
 | `SET 1 OFF` | `STATE HH` | Releases one relay. |
@@ -56,7 +57,34 @@ Use 115200 baud, 8N1, and a newline after each command. The Uno can reset when t
 
 Outputs start off and release after five seconds without a valid `SET`, `MASK`, or `PING`. A host should refresh the state about once a second while connected. For a bench test using Uno USB power, energize one relay at a time. A `STATE` reply confirms the commanded output state. Check the relay LED or contacts to confirm hardware operation.
 
-The Uno R3 bench test verified the uploaded image, individual on/off commands for all eight channels, and the keepalive timeout over USB. All 256 masks passed with simulated output pins. Relay contacts and the tower light still need a physical check.
+The earlier relay-only firmware was bench-tested on an Uno R3. The v2 switch-input firmware requires a separate upload and physical switch test; simulated input checks do not establish wiring or contact operation. Current Console also accepts v1 firmware for relay-only operation. Older Console builds expecting v1 do not accept the v2 handshake, so update Console before uploading v2.
+
+## Switch inputs
+
+Connect each normally open, dry-contact switch between **A0-A5 and Arduino GND**.
+These analog-header pins are used as digital inputs with internal pull-ups and
+30 ms debounce. Do not supply voltage from the tower light or relay coils to
+these pins. A4/A5 must not also be used for I2C accessories in this setup.
+
+Under **Settings > Console GPIO > Switch Inputs**, all six inputs start disabled.
+Assign PTT binding 1-5, page acknowledgement, one/all-system reconnect, a P25
+page with an explicit system/RID, local RX mute, or cancellation of active
+outgoing tones. PTT is momentary only: press to transmit and release to stop,
+regardless of keyboard toggle mode. PTT 1 requires a green Ctrl + left-click
+resource selection; without one it does nothing, never keys all resources.
+Reconnect interrupts active calls. A digital
+page already sent cannot be recalled; tone cancellation stops active generated
+audio, not future announcements.
+
+The input display works while settings are open, but actions are suspended.
+One-shot actions have a five-second cooldown per action shared across inputs.
+Release and press again after cooldown; holding never repeats and early presses
+are discarded, not queued. PTT and momentary RX mute are exempt.
+After startup, reconnect, settings changes, or resource reload, release a held
+switch before pressing it again. Losing the controller releases its PTT and
+momentary mute requests; other PTT sources retain their own requests. Local RX
+mute does not affect TAR, patch forwarding, or page alerts. The Settings menu
+offers an unmute command while GPIO has muted live playback.
 
 ## Console settings
 

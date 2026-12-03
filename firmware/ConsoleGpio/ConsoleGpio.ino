@@ -15,7 +15,31 @@
 
 constexpr uint8_t firstRelayPin = 2;
 constexpr uint8_t relayCount = 8;
+constexpr uint8_t inputCount = 6;
+constexpr unsigned long inputDebounceMs = 30;
 constexpr unsigned long outputTimeoutMs = 5000;
+
+uint8_t inputMask = 0;
+uint8_t rawInputMask = 0;
+unsigned long inputChangedAt[inputCount] = {};
+
+/** Debounces normally open switches from A0-A5 to GND without blocking outputs. */
+void updateInputs()
+{
+    const unsigned long now = millis();
+    for (uint8_t input = 0; input < inputCount; ++input)
+    {
+        const uint8_t bit = 1U << input;
+        const bool pressed = digitalRead(A0 + input) == LOW;
+        if (pressed != ((rawInputMask & bit) != 0))
+        {
+            rawInputMask ^= bit;
+            inputChangedAt[input] = now;
+        }
+        if (now - inputChangedAt[input] >= inputDebounceMs)
+            inputMask = (inputMask & ~bit) | (rawInputMask & bit);
+    }
+}
 
 uint8_t relayMask = 0;
 unsigned long lastOutputCommandMs = 0;
@@ -70,7 +94,16 @@ void handleCommand()
 {
     if (strcmp(command, "HELLO") == 0)
     {
-        Serial.println(F("CONSOLE-GPIO 1 8"));
+        Serial.println(F("CONSOLE-GPIO 2 8 6"));
+        return;
+    }
+
+    if (strcmp(command, "INPUTS") == 0)
+    {
+        Serial.print(F("INPUTS "));
+        if (inputMask < 0x10)
+            Serial.print('0');
+        Serial.println(inputMask, HEX);
         return;
     }
 
@@ -127,11 +160,19 @@ void setup()
         pinMode(pin, OUTPUT);
     }
 
+    for (uint8_t input = 0; input < inputCount; ++input)
+    {
+        pinMode(A0 + input, INPUT_PULLUP);
+        if (digitalRead(A0 + input) == LOW)
+            inputMask |= 1U << input;
+    }
+    rawInputMask = inputMask;
     Serial.begin(115200);
 }
 
 void loop()
 {
+    updateInputs();
     // A vanished host must not leave an output energized.
     if (relayMask != 0 && millis() - lastOutputCommandMs >= outputTimeoutMs)
         applyRelayMask(0);

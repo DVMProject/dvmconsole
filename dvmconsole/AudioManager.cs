@@ -37,6 +37,20 @@ namespace dvmconsole
         private readonly object talkgroupProvidersSync = new object();
         private static readonly TimeSpan DefaultTalkgroupReleaseDelay = TimeSpan.FromSeconds(2);
         private const int WasapiSharedModeOutputLatencyMilliseconds = 200;
+        private bool localReceiveMuted;
+
+        /// <summary>Mutes live local playback only; capture, recordings, patches, and alerts are unaffected.</summary>
+        internal void SetLocalReceiveMuted(bool muted)
+        {
+            lock (talkgroupProvidersSync)
+            {
+                if (localReceiveMuted == muted)
+                    return;
+                localReceiveMuted = muted;
+                foreach (var provider in talkgroupProviders.Values)
+                    provider.buffer.ClearBuffer();
+            }
+        }
 
         /*
         ** Methods
@@ -67,6 +81,8 @@ namespace dvmconsole
 
             lock (talkgroupProvidersSync)
             {
+                if (localReceiveMuted)
+                    return;
                 var provider = GetOrCreateTalkgroupProvider(talkgroupId);
                 talkgroupLastAudioTimes[talkgroupId] = DateTime.UtcNow;
                 provider.buffer.AddSamples(audioData, 0, audioData.Length);
@@ -83,6 +99,8 @@ namespace dvmconsole
 
             lock (talkgroupProvidersSync)
             {
+                if (localReceiveMuted)
+                    return;
                 var provider = GetOrCreateTalkgroupProvider(talkgroupId);
                 talkgroupLastAudioTimes[talkgroupId] = DateTime.UtcNow;
                 if (provider.buffer.BufferedDuration > maxBufferedDuration)
