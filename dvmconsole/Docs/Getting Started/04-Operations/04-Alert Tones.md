@@ -85,6 +85,29 @@ If a file does not match, the console displays an error.
 
 ---
 
+# Raw P25 Captures
+
+A custom alert tone can also be a raw P25 capture: a `.imbe` file of P25 Phase 1 full-rate IMBE voice codewords. P25 resources transmit these codewords as they are, without decoding and re-encoding them, so the tone sounds exactly as stored in the file. Add it in the Alert Tone Manager the same way as a WAV file.
+
+A `.imbe` file has:
+
+- 11 bytes per 20 ms voice frame, in air order
+- no header
+- the 88 IMBE information bits of each frame, with FEC removed, packed MSB first (c0-c3 12 bits each, c4-c6 11 bits each, c7 7 bits)
+
+The file length must be a whole number of 11-byte frames, up to 10 minutes. The codewords must be clear (unencrypted): the console sends them as they are, so encrypted codewords play back as noise.
+
+Raw P25 captures appear as blue alert tone widgets with a square-wave mark in the corner, instead of green.
+
+When sent:
+
+- P25 resources transmit the file's codewords unchanged instead of re-encoding audio. The console supplies the source ID, talkgroup and stream, and encrypts the codewords when the resource transmits encrypted.
+- DMR, NXDN and analog resources transmit the capture's decoded audio.
+- Local playback and the volume meter use the decoded audio, adjusted to the same level as WAV alert tones. The file itself is never changed.
+- The same lead-in and tail silence as WAV alert tones is added.
+
+---
+
 # Deleting Alert Tones
 
 Deleting a custom alert tone removes it from:
@@ -111,4 +134,4 @@ This keeps custom tones near the resources you use with them.
 - Alert tone playback is local and transmitted over the selected target path when sent.
 - Alert tone sends do not bypass talkgroup validation.
 - If an alert tone is renamed, the display name shown in the UI updates and persists after restart.
-- If the backing file is replaced, verify the new file uses the required audio format.
+- If the backing file is replaced, verify the new file uses the required audio format, or is a valid raw P25 capture.
