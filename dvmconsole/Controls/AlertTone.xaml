@@ -7,8 +7,19 @@
     <UserControl.Effect>
         <DropShadowEffect ShadowDepth="1" BlurRadius="16" Color="#FF686767" Opacity="0.3" />
     </UserControl.Effect>
-    <Border BorderBrush="LightGray" BorderThickness="1,1,1,1" CornerRadius="8" Background="#FF00BC48">
-        <Grid Margin="2.5" Background="#FF00BC48">
+    <!-- green for a WAV alert tone; blue, with a square-wave mark, for a raw P25 capture (.imbe) -->
+    <Border BorderBrush="LightGray" BorderThickness="1,1,1,1" CornerRadius="8">
+        <Border.Style>
+            <Style TargetType="Border">
+                <Setter Property="Background" Value="#FF00BC48" />
+                <Style.Triggers>
+                    <DataTrigger Binding="{Binding IsP25Capture}" Value="True">
+                        <Setter Property="Background" Value="#FF1A66D9" />
+                    </DataTrigger>
+                </Style.Triggers>
+            </Style>
+        </Border.Style>
+        <Grid Margin="2.5" Background="Transparent">
             <Grid.RowDefinitions>
                 <RowDefinition Height="31*"/>
                 <RowDefinition Height="39*"/>
@@ -18,7 +29,34 @@
                     Style="{StaticResource ConsoleToolbarButton}">
                 <Control Height="24" Width="28" Style="{StaticResource ConsoleToolbarIcon}" Template="{StaticResource ConsoleIcon.Alert}" />
             </Button>
-            <TextBlock Width="100" Height="24" HorizontalAlignment="Center" VerticalAlignment="Top" FontWeight="Bold" FontSize="10" TextWrapping="Wrap" TextAlignment="Center" Text="{Binding AlertFileName}" Background="{x:Null}" Margin="0,4,0,0" Grid.RowSpan="2" Foreground="White" />
+            <TextBlock Height="24" HorizontalAlignment="Center" VerticalAlignment="Top" FontWeight="Bold" FontSize="10" TextWrapping="Wrap" TextAlignment="Center" Text="{Binding AlertFileName}" Background="{x:Null}" Margin="0,4,0,0" Grid.RowSpan="2" Foreground="White">
+                <TextBlock.Style>
+                    <Style TargetType="TextBlock">
+                        <Setter Property="Width" Value="100" />
+                        <Style.Triggers>
+                            <!-- narrower, still centered, so the name keeps clear of the corner mark -->
+                            <DataTrigger Binding="{Binding IsP25Capture}" Value="True">
+                                <Setter Property="Width" Value="72" />
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </TextBlock.Style>
+            </TextBlock>
+            <Path Data="M0.5,6.5 H3 V1.5 H6 V6.5 H9 V1.5 H11.5" Width="12" Height="8" Stretch="None"
+                  Stroke="White" StrokeThickness="1.3" StrokeLineJoin="Miter" SnapsToDevicePixels="True"
+                  HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,0.5,0.5,0" Grid.RowSpan="2"
+                  ToolTip="Raw P25 capture: P25 talkgroups receive the captured IMBE codewords unchanged">
+                <Path.Style>
+                    <Style TargetType="Path">
+                        <Setter Property="Visibility" Value="Collapsed" />
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding IsP25Capture}" Value="True">
+                                <Setter Property="Visibility" Value="Visible" />
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </Path.Style>
+            </Path>
         </Grid>
     </Border>
 </UserControl>

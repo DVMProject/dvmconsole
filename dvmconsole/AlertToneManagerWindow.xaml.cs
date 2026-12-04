@@ -281,13 +281,17 @@ namespace dvmconsole
             DataContext = this;
         }
 
+        /// <summary>WAV alert tones and raw P25 tone captures (.imbe), together and separately.</summary>
+        private const string ALERT_TONE_FILE_FILTER =
+            "Alert Tones (*.wav;*.imbe)|*.wav;*.imbe|WAV Files (*.wav)|*.wav|Raw P25 Captures (*.imbe)|*.imbe|All Files (*.*)|*.*";
+
         private void Add_Click(object sender, RoutedEventArgs e)
         {
             HideStatus();
 
             OpenFileDialog openFileDialog = new OpenFileDialog
             {
-                Filter = "WAV Files (*.wav)|*.wav|All Files (*.*)|*.*",
+                Filter = ALERT_TONE_FILE_FILTER,
                 Title = "Select Alert Tone(s)",
                 Multiselect = true
             };
@@ -416,7 +420,7 @@ namespace dvmconsole
 
             OpenFileDialog openFileDialog = new OpenFileDialog
             {
-                Filter = "WAV Files (*.wav)|*.wav|All Files (*.*)|*.*",
+                Filter = ALERT_TONE_FILE_FILTER,
                 Title = "Select Alert Tone"
             };
 

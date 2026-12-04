@@ -147,19 +147,21 @@ namespace dvmconsole
         /// <param name="channel"></param>
         /// <param name="cpgChannel"></param>
         /// <param name="system"></param>
-        private void P25EncodeAudioFrame(byte[] pcm, PeerSystem fne, ChannelBox channel, Codeplug.Channel cpgChannel, Codeplug.System system, uint? sourceIdOverride = null, ushort? generatedToneFrequencyHz = null, bool suppressToneDetection = false)
+        /// <param name="capturedImbe">A captured IMBE codeword (raw P25 tone capture) to transmit for this
+        /// frame instead of encoding <paramref name="pcm"/>; <paramref name="pcm"/> then only drives the volume meter.</param>
+        private void P25EncodeAudioFrame(byte[] pcm, PeerSystem fne, ChannelBox channel, Codeplug.Channel cpgChannel, Codeplug.System system, uint? sourceIdOverride = null, ushort? generatedToneFrequencyHz = null, bool suppressToneDetection = false, byte[] capturedImbe = null)
         {
             uint stream = channel.TxStreamId;
             lock (channel.P25Sync)
             {
                 if (stream == 0 || channel.TxStreamId != stream || channel.P25EndedStreamId == stream)
                     return;
-                P25EncodeAudioFrameCore(pcm, fne, channel, cpgChannel, system, sourceIdOverride, generatedToneFrequencyHz, suppressToneDetection);
+                P25EncodeAudioFrameCore(pcm, fne, channel, cpgChannel, system, sourceIdOverride, generatedToneFrequencyHz, suppressToneDetection, capturedImbe);
             }
         }
 
         /// <summary>Encodes one frame while the caller owns the channel's P25 transmit lock.</summary>
-        private void P25EncodeAudioFrameCore(byte[] pcm, PeerSystem fne, ChannelBox channel, Codeplug.Channel cpgChannel, Codeplug.System system, uint? sourceIdOverride = null, ushort? generatedToneFrequencyHz = null, bool suppressToneDetection = false)
+        private void P25EncodeAudioFrameCore(byte[] pcm, PeerSystem fne, ChannelBox channel, Codeplug.Channel cpgChannel, Codeplug.System system, uint? sourceIdOverride = null, ushort? generatedToneFrequencyHz = null, bool suppressToneDetection = false, byte[] capturedImbe = null)
         {
             uint stream = channel.TxStreamId;
             if (stream == 0 || channel.P25FailedStreamId == stream)
@@ -213,7 +215,13 @@ namespace dvmconsole
             // encode PCM samples into IMBE codewords
             byte[] imbe = new byte[FneSystemBase.IMBE_BUF_LEN];
 
-            if (generatedToneFrequencyHz.HasValue)
+            if (capturedImbe != null && capturedImbe.Length == FneSystemBase.IMBE_BUF_LEN)
+            {
+                // a captured codeword goes out as captured; copy it so encryption never alters the loaded tone
+                channel.ToneDetector.Reset();
+                Buffer.BlockCopy(capturedImbe, 0, imbe, 0, FneSystemBase.IMBE_BUF_LEN);
+            }
+            else if (generatedToneFrequencyHz.HasValue)
             {
                 channel.ToneDetector.Reset();
                 MBEToneGenerator.IMBEEncodeSingleTone(generatedToneFrequencyHz.Value, imbe);
