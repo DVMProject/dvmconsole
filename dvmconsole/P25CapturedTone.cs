@@ -7,6 +7,7 @@
 * @package DVM / Desktop Dispatch Console
 * @license AGPLv3 License (https://opensource.org/licenses/AGPL-3.0)
 *
+*   Copyright (C) 2026 DVMProject Authors
 *   Copyright (C) 2026 Lorenzo L. Romero, K2LLR
 *
 */
