@@ -3036,8 +3036,9 @@ namespace dvmconsole
 
             try
             {
-                // decoding a long capture can take a moment: keep it off the UI thread
-                GeneratedTonePayload payload = await Task.Run(() => LoadCustomAlertTonePayload(filePath));
+                // load before anything awaits, as for WAV tones: targets, armed groups and stop requests then
+                // all apply to the selection at the moment of the click, with no pending send in between
+                GeneratedTonePayload payload = LoadCustomAlertTonePayload(filePath);
                 return await SendGeneratedTonePayloadAsync(
                     payload,
                     GetAlertToneRequestedChannels(forHold, targetChannel),
@@ -3045,7 +3046,6 @@ namespace dvmconsole
                     clearPageStateAfterSend: !forHold,
                     sendStartSignal: !forHold,
                     "Alert Tone",
-                    ConsoleGpioTrigger.AlertToneTx,
                     includeArmedGroups: !forHold && targetChannel == null);
             }
             catch (Exception ex)
@@ -3065,7 +3065,7 @@ namespace dvmconsole
         private static GeneratedTonePayload LoadCustomAlertTonePayload(string filePath)
         {
             if (!P25CapturedTone.IsCaptureFile(filePath))
-                return new GeneratedTonePayload { PcmData = LoadCustomAlertTonePcm(filePath) };
+                return new GeneratedTonePayload { PcmData = LoadCustomAlertTonePcm(filePath), GpioTrigger = ConsoleGpioTrigger.AlertToneTx };
 
             P25CapturedTone capture = P25CapturedTone.Load(filePath);
 
@@ -3079,7 +3079,7 @@ namespace dvmconsole
             for (int i = 0; i < capture.Codewords.Length && leadInFrames + i < imbeFrames.Length; i++)
                 imbeFrames[leadInFrames + i] = capture.Codewords[i];
 
-            return new GeneratedTonePayload { PcmData = pcmData, P25ImbeFramesByFrame = imbeFrames };
+            return new GeneratedTonePayload { PcmData = pcmData, GpioTrigger = ConsoleGpioTrigger.AlertToneTx, P25ImbeFramesByFrame = imbeFrames };
         }
 
         private static byte[] LoadCustomAlertTonePcm(string filePath)
