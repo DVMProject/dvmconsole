@@ -265,6 +265,12 @@ namespace dvmconsole
             public ConsoleGpioTrigger GpioTrigger { get; init; } = ConsoleGpioTrigger.AlertToneTx;
             public ushort?[] P25ToneFrequenciesByFrame { get; set; } = Array.Empty<ushort?>();
             public bool[] SuppressP25ToneDetectionByFrame { get; set; } = Array.Empty<bool>();
+            /// <summary>
+            /// Captured IMBE codewords from a raw P25 tone capture, one per 20 ms PCM frame; P25 channels
+            /// transmit a frame's codeword unchanged instead of encoding its PCM. A null entry, or a frame
+            /// past the end, is encoded normally.
+            /// </summary>
+            public byte[][] P25ImbeFramesByFrame { get; set; } = Array.Empty<byte[]>();
         }
 
         private sealed class GeneratedToneStep
@@ -3030,15 +3036,16 @@ namespace dvmconsole
 
             try
             {
-                byte[] pcmData = LoadCustomAlertTonePcm(filePath);
-                return await SendGeneratedTonePcmAsync(
-                    pcmData,
+                // load before anything awaits, as for WAV tones: targets, armed groups and stop requests then
+                // all apply to the selection at the moment of the click, with no pending send in between
+                GeneratedTonePayload payload = LoadCustomAlertTonePayload(filePath);
+                return await SendGeneratedTonePayloadAsync(
+                    payload,
                     GetAlertToneRequestedChannels(forHold, targetChannel),
                     "ALRT TONE",
                     clearPageStateAfterSend: !forHold,
                     sendStartSignal: !forHold,
                     "Alert Tone",
-                    ConsoleGpioTrigger.AlertToneTx,
                     includeArmedGroups: !forHold && targetChannel == null);
             }
             catch (Exception ex)
@@ -3047,6 +3054,32 @@ namespace dvmconsole
                 Log.StackTrace(ex, false);
                 return false;
             }
+        }
+
+        /// <summary>
+        /// Loads a custom alert tone: a WAV file, or a raw P25 capture (.imbe) whose codewords P25
+        /// channels transmit unchanged.
+        /// </summary>
+        /// <param name="filePath">Alert tone file path.</param>
+        /// <returns>Padded, normalized PCM and, for a capture, the codeword for each of its frames.</returns>
+        private static GeneratedTonePayload LoadCustomAlertTonePayload(string filePath)
+        {
+            if (!P25CapturedTone.IsCaptureFile(filePath))
+                return new GeneratedTonePayload { PcmData = LoadCustomAlertTonePcm(filePath), GpioTrigger = ConsoleGpioTrigger.AlertToneTx };
+
+            P25CapturedTone capture = P25CapturedTone.Load(filePath);
+
+            // the decoded audio (local monitor, volume meter, non-P25 channels) is prepared like a WAV tone;
+            // padding is whole frames, so codeword i stays aligned with its frame after the lead-in
+            byte[] pcmData = NormalizeAlertTonePcm(capture.Pcm);
+            int leadInFrames = GetAlertToneFrameAlignedByteCount(ALERT_TONE_LEAD_IN_MS) / PCM_SAMPLES_LENGTH;
+            pcmData = PadPcmToFrameBoundary(AddAlertToneTransmitPadding(pcmData));
+
+            byte[][] imbeFrames = new byte[pcmData.Length / PCM_SAMPLES_LENGTH][];
+            for (int i = 0; i < capture.Codewords.Length && leadInFrames + i < imbeFrames.Length; i++)
+                imbeFrames[leadInFrames + i] = capture.Codewords[i];
+
+            return new GeneratedTonePayload { PcmData = pcmData, GpioTrigger = ConsoleGpioTrigger.AlertToneTx, P25ImbeFramesByFrame = imbeFrames };
         }
 
         private static byte[] LoadCustomAlertTonePcm(string filePath)
@@ -3588,6 +3621,7 @@ namespace dvmconsole
             byte[] pcmData = payload?.PcmData;
             ushort?[] p25ToneFrequenciesByFrame = payload?.P25ToneFrequenciesByFrame;
             bool[] suppressP25ToneDetectionByFrame = payload?.SuppressP25ToneDetectionByFrame;
+            byte[][] p25ImbeFramesByFrame = payload?.P25ImbeFramesByFrame;
 
             if (!IsGroupTransmitAllowed(channel) || cpgChannel == null || system == null || fne == null || pcmData == null || pcmData.Length == 0)
                 return false;
@@ -3659,7 +3693,11 @@ namespace dvmconsole
                             bool suppressToneDetection = suppressP25ToneDetectionByFrame != null &&
                                 i < suppressP25ToneDetectionByFrame.Length &&
                                 suppressP25ToneDetectionByFrame[i];
-                            P25EncodeAudioFrame(chunk, fne, channel, cpgChannel, system, generatedToneFrequencyHz: p25ToneFrequency, suppressToneDetection: suppressToneDetection);
+                            byte[] capturedImbe = p25ImbeFramesByFrame != null && i < p25ImbeFramesByFrame.Length
+                                ? p25ImbeFramesByFrame[i]
+                                : null;
+                            P25EncodeAudioFrame(chunk, fne, channel, cpgChannel, system, generatedToneFrequencyHz: p25ToneFrequency,
+                                suppressToneDetection: suppressToneDetection, capturedImbe: capturedImbe);
                         }
                         else if (cpgChannel.GetChannelMode() == Codeplug.ChannelMode.DMR)
                             DMREncodeAudioFrame(chunk, fne, channel, cpgChannel, system);
