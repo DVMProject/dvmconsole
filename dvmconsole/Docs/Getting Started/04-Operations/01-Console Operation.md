@@ -2,6 +2,12 @@
 
 This page covers common tasks on the main console.
 
+For a VM without audio devices, launch `DVMConsole.exe -noaudio`. The window,
+network patches, scheduled announcements, and TAR recording remain available;
+microphone PTT and local playback are disabled. Saved audio settings are unchanged.
+Keep the Windows session signed in and the machine awake. Locking or disconnecting
+RDP is supported; signing out or an automatic session-logoff policy closes Console.
+
 ---
 
 # Selecting Resources
@@ -9,6 +15,12 @@ This page covers common tasks on the main console.
 Click a resource card to select or deselect it.
 
 Selected resources are monitored locally. If a receiving resource is deselected while active, local monitoring for that resource stops and the card RX state is cleared.
+
+When the same system/TG is placed on multiple tabs, every selected copy shows RX
+activity and has its own local call history. Matching copies share one audio
+stream, TAR recording, and Event History entry. Deselecting one copy does not
+interrupt another selected copy. Different modes and DMR timeslots are not copies
+of the same receive resource.
 
 Use **Select All/Unselect All** from the toolbar to quickly toggle selected resources.
 
@@ -58,7 +70,7 @@ If the resource does not show **SELECT**, transmit protection is fixed by the co
 
 Global PTT keys the current primary selected channel.
 
-If no primary channel is available, legacy all-channel global PTT behavior is not exposed in the menu. Use multi-select groups instead when you need to transmit to multiple resources.
+If no green primary channel is selected, global PTT does nothing. This applies to the toolbar, keyboard, and GPIO PTT 1; old all-channel settings are ignored. Use an explicit multi-select or patch group when you need to transmit to multiple resources.
 
 ## PTT Keybinds
 
@@ -101,6 +113,18 @@ Target TG unavailable on FNE
 
 This validation is per system and applies to P25, DMR, NXDN, and analog resources. DMR checks the 24-bit RID/TGID and timeslot, and blocks non-clear algorithms while encrypted DMR is unavailable. NXDN checks the 16-bit RID/TGID, RAN, and required encryption key. Analog checks the 24-bit RID/TGID and optional voice-inversion code; it does not request an FNE encryption key.
 
+Console also checks the encryption policy announced by that FNE for the target TG:
+
+- **Encryption required:** clear TX is blocked with a warning.
+- **Clear only:** encrypted TX is blocked with a warning.
+- **Selectable:** either TX state is allowed, subject to normal mode and key validation.
+
+This uses the resource's current encryption toggle, not merely whether a key is
+configured. It applies to PTT, tones, and patch transmissions. Analog inversion
+does not satisfy an encryption requirement, and encrypted DMR remains unsupported.
+Older FNEs that do not announce these flags retain the previous behavior. The
+FNE's own ACL enforcement remains authoritative.
+
 ---
 
 # RX Activity
@@ -117,12 +141,26 @@ P25 pages addressed to the receiving system's configured Console RID play a loca
 alert three times and appear in **Event History**, even when no resources are selected.
 The row shows the time, system name in the Channel column, and the sender's RID
 and alias. Other fields stay blank. Its solid blue highlight clears after about
-60 seconds; the entry remains in history. Double-click the page row to silence
-that page's alert and clear its highlight immediately. Other pages are unaffected.
+60 seconds; the entry remains in history. Pages arriving while the alert is
+playing share that sound instead of overlapping or restarting it. Each page still
+gets its own history row. Double-click any page in that batch to silence the shared
+sound and clear that row's highlight; other rows keep their highlights. A page
+received after playback ends starts a new alert, which older rows cannot silence.
 
 This is automatic for each configured system. The alert is not transmitted or
 recorded by TAR. Use **Commands > Page Subscriber** on another Console to send
 a page to that system's Console RID.
+
+Choose a specific system to send only through that FNE connection. **All Systems**
+explicitly sends the page to the entered RID through every configured system,
+using each system's own Console RID as the sender. Disconnected systems are
+skipped and listed in a warning; pages are not queued for later delivery. Radio
+check, inhibit, and uninhibit remain single-system commands.
+
+Received pages are labeled with the system connection that delivered them, not
+every system sharing the Console RID. Linked FNEs may forward a page onto more
+than one connection, in which case each receiving system can show its own alert.
+The debug log records the system and peer details for sent and received pages.
 
 ---
 

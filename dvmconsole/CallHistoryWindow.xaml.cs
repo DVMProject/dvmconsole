@@ -185,6 +185,8 @@ namespace dvmconsole
         private readonly Dictionary<CallEntry, Action> pageAcknowledgements = new Dictionary<CallEntry, Action>();
         private DispatcherTimer pageHighlightTimer;
 
+        internal bool HasUnacknowledgedPages => pageHighlights.Count > 0;
+
         /*
         ** Properties
         */
@@ -270,6 +272,11 @@ namespace dvmconsole
         private void PlayRecording(CallEntry entry)
         {
             StopPlayback();
+            if (App.NoAudio)
+            {
+                PlaybackStatusText.Text = App.NO_AUDIO_MESSAGE;
+                return;
+            }
             if (entry.Recording == null)
             {
                 PlaybackStatusText.Text = "No TAR recording was captured for this call.";

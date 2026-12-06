@@ -95,6 +95,9 @@ namespace dvmconsole
         /// </summary>
         public string LastCodeplugPath { get; set; } = null;
 
+        /// <summary>Local USB relay assignments and startup test preference.</summary>
+        public ConsoleGpioSettings ConsoleGpio { get; set; } = ConsoleGpioSettings.Normalize(null);
+
         /// <summary>
         /// 
         /// </summary>
@@ -413,10 +416,6 @@ namespace dvmconsole
         /// <summary>
         /// 
         /// </summary>
-        public bool GlobalPTTKeysAllChannels { get; set; }
-        /// <summary>
-        ///
-        /// </summary>
         public bool TalkPermitTone { get; set; } = false;
         /// <summary>
         /// Flag indicating whether patch enabled state should be restored on startup.
@@ -713,10 +712,10 @@ namespace dvmconsole
 
                 if (loadedSettings != null)
                 {
-                    GlobalPTTKeysAllChannels = loadedSettings.GlobalPTTKeysAllChannels;
                     ShowSystemStatus = loadedSettings.ShowSystemStatus;
                     ShowChannels = loadedSettings.ShowChannels;
                     ShowAlertTones = loadedSettings.ShowAlertTones;
+                    ConsoleGpio = ConsoleGpioSettings.Normalize(loadedSettings.ConsoleGpio);
                     LastCodeplugPath = loadedSettings.LastCodeplugPath;
                     ChannelPositions = loadedSettings.ChannelPositions ?? new Dictionary<string, ChannelPosition>();
                     SystemStatusPositions = loadedSettings.SystemStatusPositions ?? new Dictionary<string, ChannelPosition>();
@@ -850,6 +849,29 @@ namespace dvmconsole
                 {
                     Log.WriteLine($"Error saving settings: {ex.Message}");
                     Log.StackTrace(ex, false);
+                }
+            }
+        }
+
+        internal bool TrySaveConsoleGpio(ConsoleGpioSettings settings)
+        {
+            lock (persistenceSync)
+            {
+                if (resetPending)
+                    return false;
+
+                ConsoleGpioSettings previous = ConsoleGpio;
+                ConsoleGpio = settings;
+                try
+                {
+                    WriteSettingsFile(JsonConvert.SerializeObject(this, Formatting.Indented));
+                    return true;
+                }
+                catch (Exception ex)
+                {
+                    ConsoleGpio = previous;
+                    Log.WriteWarning($"Could not save Console GPIO settings: {ex.Message}");
+                    return false;
                 }
             }
         }

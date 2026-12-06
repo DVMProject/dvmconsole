@@ -21,6 +21,33 @@ namespace dvmconsole
         private const string PAGE_ALERT_OUTPUT_KEY = "__dvmconsole_page_alert";
         private static readonly byte[] PAGE_ALERT_PCM = BuildPageAlert();
 
+        // Owned by the UI dispatcher. Each history row retains its own batch reference.
+        private PageAlertPlayback pageAlertPlayback;
+
+        private sealed class PageAlertPlayback
+        {
+            public readonly string OutputKey = PAGE_ALERT_OUTPUT_KEY + "_" + Guid.NewGuid().ToString("N");
+            public readonly CancellationTokenSource Cancellation = new CancellationTokenSource();
+            public Task Completion = Task.CompletedTask;
+            public bool Stopped;
+        }
+
+        private void StopPageAlertPlayback(PageAlertPlayback playback)
+        {
+            if (playback.Stopped)
+                return;
+
+            playback.Stopped = true;
+            playback.Cancellation.Cancel();
+            try { audioManager.StopOneShot(playback.OutputKey); }
+            finally
+            {
+                playback.Cancellation.Dispose();
+                if (ReferenceEquals(pageAlertPlayback, playback))
+                    pageAlertPlayback = null;
+            }
+        }
+
         private static byte[] BuildPageAlert()
         {
             byte[] chime = BuildFneConnectionChime(new double[] { 480, 640, 480, 640 });
@@ -60,22 +87,23 @@ namespace dvmconsole
                 if (callHistoryWindow == null)
                     return;
 
-                // Acknowledge only this page, including audio still queued for device startup.
-                string outputKey = PAGE_ALERT_OUTPUT_KEY + "_" + Guid.NewGuid().ToString("N");
-                var cancellation = new CancellationTokenSource();
-                callHistoryWindow.AddPage(entry.SystemName, (int)e.SrcId, alias, receivedAt, () =>
-                {
-                    cancellation.Cancel();
-                    try { audioManager.StopOneShot(outputKey); }
-                    finally { cancellation.Dispose(); }
-                });
-                Log.WriteLine($"({entry.SystemName}) Page received from RID {e.SrcId} to Console RID {consoleRid}.");
+                // Coalesce audio only, including device startup; every page still gets a row.
+                bool startPlayback = pageAlertPlayback == null || pageAlertPlayback.Completion.IsCompleted;
+                if (startPlayback)
+                    pageAlertPlayback = new PageAlertPlayback();
+                PageAlertPlayback playback = pageAlertPlayback;
+                callHistoryWindow.AddPage(entry.SystemName, (int)e.SrcId, alias, receivedAt,
+                    () => StopPageAlertPlayback(playback));
+                Log.WriteLine($"({entry.SystemName}) Page received from RID {e.SrcId} to Console RID {consoleRid} " +
+                    $"via configured peer {entry.SystemConfig.PeerId}; packet peer {e.PeerId}, stream {e.StreamId}.");
                 try
                 {
-                    audioManager.PlayOneShot(outputKey, PAGE_ALERT_PCM, cancellation.Token);
+                    if (startPlayback)
+                        playback.Completion = audioManager.PlayOneShotAsync(playback.OutputKey, PAGE_ALERT_PCM, playback.Cancellation.Token);
                 }
                 catch (Exception ex)
                 {
+                    StopPageAlertPlayback(playback);
                     Log.WriteWarning($"Failed to play received page alert: {ex.Message}");
                 }
             }));

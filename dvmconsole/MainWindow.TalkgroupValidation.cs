@@ -12,12 +12,15 @@
 using System.Windows;
 using System.Linq;
 using dvmconsole.Controls;
+using fnecore;
 
 namespace dvmconsole
 {
     public partial class MainWindow
     {
         private const string TG_UNAVAILABLE_MESSAGE = "Target TG unavailable on FNE";
+        private const string TG_ENCRYPTION_REQUIRED_MESSAGE = "Target TG requires encryption. Clear transmit is blocked.";
+        private const string TG_CLEAR_REQUIRED_MESSAGE = "Target TG is clear-only. Encrypted transmit is blocked.";
         private const string FNE_DISCONNECTED_MESSAGE = "FNE system disconnected. Transmit disabled.";
         private const string PATCH_EDIT_PTT_BLOCKED_MESSAGE = "PTT is disabled while patch editing is active.";
 
@@ -33,23 +36,28 @@ namespace dvmconsole
 
             Log.WriteWarning("PTT start blocked because patch edit mode is active.");
             if (showWarning)
-            {
-                Dispatcher.Invoke(() =>
-                {
-                    MessageBox.Show(PATCH_EDIT_PTT_BLOCKED_MESSAGE, "Patch Editing Active", MessageBoxButton.OK, MessageBoxImage.Warning);
-                });
-            }
+                ShowConsoleTransmitError(PATCH_EDIT_PTT_BLOCKED_MESSAGE, "Patch Editing Active");
 
             return false;
         }
 
         private bool CanStartChannelPtt(ChannelBox channel)
         {
-            return CanStartChannelPtt(channel, showWarning: true);
+            int popupVersion = transmitErrorVersion;
+            bool canStart = CanStartChannelPtt(channel, showWarning: true);
+            if (!canStart && popupVersion == transmitErrorVersion)
+                SignalConsoleGpioPttDenied();
+            return canStart;
         }
 
         private bool CanStartChannelPtt(ChannelBox channel, bool showWarning)
         {
+            if (App.NoAudio)
+            {
+                if (showWarning)
+                    ShowConsoleTransmitError(App.NO_AUDIO_MESSAGE, "No Local Audio");
+                return false;
+            }
             if (channel == null || channel.IsLocalPlayback)
                 return true;
 
@@ -81,19 +89,19 @@ namespace dvmconsole
                 return false;
             if (!ValidateAnalogTransmit(cpgChannel, showWarning))
                 return false;
-            return ValidateTalkgroupAvailability(fne, cpgChannel);
+            return ValidateTalkgroupAvailability(fne, cpgChannel, channel, showWarning);
         }
 
-        private bool ValidateTalkgroupAvailability(PeerSystem fne, Codeplug.Channel cpgChannel)
+        private bool ValidateTalkgroupAvailability(PeerSystem fne, Codeplug.Channel cpgChannel, ChannelBox channel, bool showWarning = true)
         {
-            if (fne == null || cpgChannel == null)
+            if (fne == null || cpgChannel == null || channel == null)
                 return false;
 
-            if (!ValidateNxdnTransmit(cpgChannel))
+            if (!ValidateNxdnTransmit(cpgChannel, channel, showWarning))
                 return false;
-            if (!ValidateDmrTransmit(cpgChannel))
+            if (!ValidateDmrTransmit(cpgChannel, channel, showWarning))
                 return false;
-            if (!ValidateAnalogTransmit(cpgChannel))
+            if (!ValidateAnalogTransmit(cpgChannel, showWarning))
                 return false;
 
             string systemName = cpgChannel.System ?? fne.ConfiguredSystemName ?? fne.SystemName;
@@ -104,17 +112,29 @@ namespace dvmconsole
             }
 
             if (fne.IsTalkgroupAvailable(cpgChannel))
-                return true;
+            {
+                TalkgroupStrapping strapping = fne.GetTalkgroupStrapping(cpgChannel);
+                // Use the same effective TX state as the encoders. Analog inversion is not encryption.
+                bool encrypted = channel.IsTxEncrypted && cpgChannel.HasEncryptionConfig();
+                string error = strapping == TalkgroupStrapping.EncryptedOnly && !encrypted
+                    ? TG_ENCRYPTION_REQUIRED_MESSAGE
+                    : strapping == TalkgroupStrapping.ClearOnly && encrypted ? TG_CLEAR_REQUIRED_MESSAGE : null;
+                if (error == null)
+                    return true;
+
+                Log.WriteWarning($"({systemName}) TX blocked on {cpgChannel.Name} (TG {cpgChannel.Tgid}): {error}");
+                if (showWarning)
+                    ShowConsoleTransmitError($"{systemName} / {cpgChannel.Name} (TG {cpgChannel.Tgid})\n{error}", "Talkgroup Encryption Mismatch");
+                return false;
+            }
 
             Log.WriteWarning(
                 $"TG validation blocked on FNE '{fne.SystemName}' for channel '{cpgChannel.Name}' " +
                 $"(mode={cpgChannel.Mode}, tgid={cpgChannel.Tgid}, slot={cpgChannel.Slot}): " +
                 fne.DescribeTalkgroupAvailability(cpgChannel));
 
-            Dispatcher.Invoke(() =>
-            {
-                MessageBox.Show(TG_UNAVAILABLE_MESSAGE, "Unavailable Talkgroup", MessageBoxButton.OK, MessageBoxImage.Warning);
-            });
+            if (showWarning)
+                ShowConsoleTransmitError(TG_UNAVAILABLE_MESSAGE, "Unavailable Talkgroup");
             return false;
         }
 
@@ -124,7 +144,7 @@ namespace dvmconsole
             if (!ValidateFneConnectionAvailable(systemName, channel, rollback))
                 return false;
 
-            if (ValidateTalkgroupAvailability(fne, cpgChannel))
+            if (ValidateTalkgroupAvailability(fne, cpgChannel, channel))
                 return true;
 
             if (channel != null && rollback != null)
@@ -153,12 +173,7 @@ namespace dvmconsole
 
             Log.WriteWarning($"TX blocked because FNE system '{normalizedSystemName}' is disconnected.");
             if (showWarning)
-            {
-                Dispatcher.Invoke(() =>
-                {
-                    MessageBox.Show(FNE_DISCONNECTED_MESSAGE, "FNE Disconnected", MessageBoxButton.OK, MessageBoxImage.Warning);
-                });
-            }
+                ShowConsoleTransmitError(FNE_DISCONNECTED_MESSAGE, "FNE Disconnected");
 
             return false;
         }

@@ -49,6 +49,9 @@
                 <MenuItem Header="_Clock Manager" Click="ClockManager_Click" />
                 <Separator />
                 <MenuItem Header="_Audio Settings" Click="AudioSettings_Click" />
+                <MenuItem Header="Console _GPIO" Click="ConsoleGpioSettings_Click" />
+                <MenuItem x:Name="menuClearGpioMute" Header="RX muted by GPIO - click to unmute"
+                          Visibility="Collapsed" Click="ClearConsoleGpioMute_Click" />
                 <MenuItem Header="_Reset Settings" Click="ResetSettings_Click" />
                 <Separator />
                 <MenuItem Header="_Select Widgets to Display" Click="SelectWidgets_Click" />

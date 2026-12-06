@@ -33,16 +33,45 @@ namespace dvmconsole
         public Codeplug.System RadioSystem = null;
 
         /// <summary>
+        /// Explicit targets confirmed by Send. Subscriber control commands remain single-system.
+        /// </summary>
+        public IReadOnlyList<Codeplug.System> SelectedSystems { get; private set; } = Array.Empty<Codeplug.System>();
+
+        private readonly List<Codeplug.System> systems;
+
+        private sealed class SystemSelection
+        {
+            public string Name { get; init; }
+            public Codeplug.System System { get; init; }
+            public bool AllSystems { get; init; }
+        }
+
+        /// <summary>
         /// Initializes a new instance of the <see cref="DigitalPageWindow"/> class.
         /// </summary>
-        /// <param name="systems"></param>
-        public DigitalPageWindow(List<Codeplug.System> systems)
+        /// <param name="systems">Systems from the current codeplug.</param>
+        /// <param name="allowAllSystems">Allow explicit broadcast selection for pages only.</param>
+        public DigitalPageWindow(List<Codeplug.System> systems, bool allowAllSystems = false)
         {
             InitializeComponent();
 
+            this.systems = systems?.Where(system => system != null).ToList() ?? new List<Codeplug.System>();
+            var selections = this.systems.Select(system => new SystemSelection { Name = system.Name, System = system }).ToList();
+            if (allowAllSystems && selections.Count > 0)
+                selections.Add(new SystemSelection { Name = "All Systems", AllSystems = true });
             SystemCombo.DisplayMemberPath = "Name";
-            SystemCombo.ItemsSource = systems;
+            SystemCombo.ItemsSource = selections;
             SystemCombo.SelectedIndex = 0;
+        }
+
+        /// <summary>
+        /// Resolves by selection identity, never by display name or shared RID.
+        /// </summary>
+        internal IReadOnlyList<Codeplug.System> GetSelectedSystems()
+        {
+            if (SystemCombo.SelectedItem is not SystemSelection selection)
+                return Array.Empty<Codeplug.System>();
+            return selection.AllSystems ? systems.ToArray() : new[] { selection.System };
         }
 
         /** WPF Events */
@@ -54,13 +83,23 @@ namespace dvmconsole
         /// <param name="e"></param>
         private void SendButton_Click(object sender, RoutedEventArgs e)
         {
-            RadioSystem = SystemCombo.SelectedItem as Codeplug.System;
+            IReadOnlyList<Codeplug.System> selected = GetSelectedSystems();
             DstId = DstIdText.Text.Trim();
-            if (!TryValidateRequest(RadioSystem, DstId, out _, out _, out string error))
+            if (selected.Count == 0)
             {
-                MessageBox.Show(error, Title, MessageBoxButton.OK, MessageBoxImage.Warning);
+                MessageBox.Show("Select a radio system first.", Title, MessageBoxButton.OK, MessageBoxImage.Warning);
                 return;
             }
+            foreach (Codeplug.System system in selected)
+            {
+                if (!TryValidateRequest(system, DstId, out _, out _, out string error))
+                {
+                    MessageBox.Show($"{system.Name}: {error}", Title, MessageBoxButton.OK, MessageBoxImage.Warning);
+                    return;
+                }
+            }
+            SelectedSystems = selected;
+            RadioSystem = selected.Count == 1 ? selected[0] : null;
             DialogResult = true;
             Close();
         }

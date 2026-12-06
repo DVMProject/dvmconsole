@@ -135,7 +135,11 @@ namespace dvmconsole
             }
 
             if (tarManager.HasRxRecording(system.Name, channel.Tgid, streamId))
+            {
+                // A different copy may have enabled TAR after this card's history row was created.
+                channelBox.RxHistory?.AttachRecording(streamId, channelBox.RxHistory.GlobalEntry.Recording);
                 return;
+            }
 
             TarChannelConfig config = tarManager.GetChannelConfig(system, channel);
             if (!config.Enabled || config.IgnoredSubscriberIds.Contains(subscriberId))
@@ -185,7 +189,7 @@ namespace dvmconsole
             SlotStatus slotStatus,
             DateTime packetTime)
         {
-            if (system == null || channel == null || channelBox == null || channelBox.RxStreamId == 0)
+            if (system == null || channel == null || channelBox == null || channelBox.RxStreamId == 0 || !OwnsReceiveOutput(channelBox))
                 return;
 
             uint subscriberId = slotStatus?.RxRFS ?? 0;

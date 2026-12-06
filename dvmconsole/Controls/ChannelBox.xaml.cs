@@ -208,6 +208,7 @@ namespace dvmconsole.Controls
         /// Optional callback used to approve a new outbound PTT start before UI state is latched.
         /// </summary>
         public Func<ChannelBox, bool> CanStartPtt { get; set; }
+        internal Action<string, string> ShowTransmitError { get; set; }
 
         /// <summary>
         /// Optional protocol-specific key lookup; standalone cards retain the P25 key check.
@@ -1537,7 +1538,11 @@ namespace dvmconsole.Controls
 
             if (pttState && IsTxEncrypted && !HasLoadedTransmitKey())
             {
-                MessageBox.Show($"{ChannelName} {ERR_NO_LOADED_ENC_KEY}.", "Error", MessageBoxButton.OK, MessageBoxImage.Error);
+                string message = $"{ChannelName} {ERR_NO_LOADED_ENC_KEY}.";
+                if (ShowTransmitError != null)
+                    ShowTransmitError(message, "Error");
+                else
+                    MessageBox.Show(message, "Error", MessageBoxButton.OK, MessageBoxImage.Error);
                 PttState = false;
                 return;
             }

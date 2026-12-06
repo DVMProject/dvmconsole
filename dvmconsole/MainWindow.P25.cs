@@ -54,8 +54,7 @@ namespace dvmconsole
 
             Log.WriteWarning($"({config.System}) P25 TX blocked on {config.Name}: {error}");
             if (showWarning)
-                Dispatcher.Invoke(() => MessageBox.Show($"{config.Name}: {error}", "P25 Transmit Unavailable",
-                    MessageBoxButton.OK, MessageBoxImage.Warning));
+                ShowConsoleTransmitError($"{config.Name}: {error}", "P25 Transmit Unavailable");
             return false;
         }
 
@@ -535,10 +534,7 @@ namespace dvmconsole
                             pcmIdx += 2;
                         }
 
-                        if (!ShouldMuteRxPlayback())
-                            audioManager.AddTalkgroupStream(channel.AudioOutputKey, pcmData);
-                        AppendTarRxAudio(sourceSystemName, channel.DstId, e.StreamId, pcmData);
-                        patchManager.HandleAudio(sourceSystemName, e.DstId.ToString(), e.StreamId, e.SrcId, pcmData);
+                        OutputReceivedAudio(channel, sourceSystemName, e.StreamId, e.SrcId, pcmData);
                     }
                 }
             }
@@ -585,7 +581,7 @@ namespace dvmconsole
             {
                 try
                 {
-                foreach (ChannelBox channel in selectedChannelsManager.GetSelectedChannels())
+                foreach (ChannelBox channel in GetReceiveChannels())
                 {
                     if (channel.IsLocalPlayback)
                         continue;
@@ -625,7 +621,7 @@ namespace dvmconsole
                     if (e.DUID == P25DUID.TSDU || e.DUID == P25DUID.PDU)
                         continue;
 
-                    string statusKey = ResourceIdentity.Build(system.Name, cpgChannel.Tgid);
+                    string statusKey = BuildReceiveStatusKey(channel);
                     if (!systemStatuses.ContainsKey(statusKey))
                         systemStatuses[statusKey] = new SlotStatus();
 
@@ -634,15 +630,8 @@ namespace dvmconsole
 
                     SlotStatus slot = systemStatuses[statusKey];
 
-                    // is the Rx stream ID being Rx'ed on another copy of this same resource?
-                    bool duplicateRx = selectedChannelsManager.GetSelectedChannels().Any(other =>
-                        other.InternalID != channel.InternalID &&
-                        other.RxStreamId > 0 &&
-                        other.RxStreamId == e.StreamId &&
-                        ChannelMatchesResource(other, system.Name, cpgChannel.Tgid));
-
                     // is this duplicate traffic?
-                    if (((channel.PeerId > 0 && channel.RxStreamId > 0) && (e.PeerId != channel.PeerId && e.StreamId == channel.RxStreamId)) || duplicateRx)
+                    if ((channel.PeerId > 0 && channel.RxStreamId > 0) && (e.PeerId != channel.PeerId && e.StreamId == channel.RxStreamId))
                     {
                         Log.WriteLine($"({system.Name}) P25D: Traffic *IGNORE DUP TRAF* PEER {e.PeerId} CALL_START PEER ID {channel.PeerId} SYS {system.Name} SRC_ID {e.SrcId} TGID {e.DstId} ALGID {channel.algId} KID {channel.kId} [STREAM ID {e.StreamId}]");
                         continue;
@@ -703,7 +692,8 @@ namespace dvmconsole
                     // is this a new call stream?
                     if (isNewCallStream && ((e.DUID != P25DUID.TDU) && (e.DUID != P25DUID.TDULC)))
                     {
-                        patchManager.HandleCallStart(system.Name, cpgChannel.Tgid, e.StreamId, e.SrcId);
+                        if (OwnsReceiveOutput(channel))
+                            patchManager.HandleCallStart(system.Name, cpgChannel.Tgid, e.StreamId, e.SrcId);
 
                         channel.IsReceiving = true;
                         channel.IsReceivingEncrypted = encrypted;
@@ -734,9 +724,7 @@ namespace dvmconsole
 
                         if (!isConsoleRid)
                         {
-                            channel.RxHistory = new ReceivedCallHistory(e.StreamId,
-                                callHistoryWindow.AddCall(cpgChannel.Name, (int)e.SrcId, (int)e.DstId, alias, DateTime.Now.ToString("HH:mm:ss"), recording),
-                                channel.AddCall(cpgChannel.Name, (int)e.SrcId, (int)e.DstId, alias, DateTime.Now.ToString("HH:mm:ss"), recording));
+                            channel.RxHistory = CreateReceiveHistory(channel, e.StreamId, e.SrcId, alias, pktTime, recording);
                         }
                         channel.RxHistory?.SetActive(encrypted);
 

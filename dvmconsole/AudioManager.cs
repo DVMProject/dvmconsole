@@ -37,6 +37,20 @@ namespace dvmconsole
         private readonly object talkgroupProvidersSync = new object();
         private static readonly TimeSpan DefaultTalkgroupReleaseDelay = TimeSpan.FromSeconds(2);
         private const int WasapiSharedModeOutputLatencyMilliseconds = 200;
+        private bool localReceiveMuted;
+
+        /// <summary>Mutes live local playback only; capture, recordings, patches, and alerts are unaffected.</summary>
+        internal void SetLocalReceiveMuted(bool muted)
+        {
+            lock (talkgroupProvidersSync)
+            {
+                if (localReceiveMuted == muted)
+                    return;
+                localReceiveMuted = muted;
+                foreach (var provider in talkgroupProviders.Values)
+                    provider.buffer.ClearBuffer();
+            }
+        }
 
         /*
         ** Methods
@@ -62,11 +76,13 @@ namespace dvmconsole
         /// <param name="audioData"></param>
         public void AddTalkgroupStream(string talkgroupId, byte[] audioData)
         {
-            if (audioData == null || audioData.Length == 0)
+            if (App.NoAudio || audioData == null || audioData.Length == 0)
                 return;
 
             lock (talkgroupProvidersSync)
             {
+                if (localReceiveMuted)
+                    return;
                 var provider = GetOrCreateTalkgroupProvider(talkgroupId);
                 talkgroupLastAudioTimes[talkgroupId] = DateTime.UtcNow;
                 provider.buffer.AddSamples(audioData, 0, audioData.Length);
@@ -78,11 +94,13 @@ namespace dvmconsole
         /// </summary>
         public void AddLiveMonitorStream(string talkgroupId, byte[] audioData, TimeSpan maxBufferedDuration)
         {
-            if (audioData == null || audioData.Length == 0)
+            if (App.NoAudio || audioData == null || audioData.Length == 0)
                 return;
 
             lock (talkgroupProvidersSync)
             {
+                if (localReceiveMuted)
+                    return;
                 var provider = GetOrCreateTalkgroupProvider(talkgroupId);
                 talkgroupLastAudioTimes[talkgroupId] = DateTime.UtcNow;
                 if (provider.buffer.BufferedDuration > maxBufferedDuration)
@@ -97,12 +115,20 @@ namespace dvmconsole
         /// </summary>
         public void PlayOneShot(string talkgroupId, byte[] audioData, CancellationToken cancellationToken = default)
         {
-            if (audioData == null || audioData.Length == 0)
-                return;
+            _ = PlayOneShotAsync(talkgroupId, audioData, cancellationToken);
+        }
+
+        /// <summary>
+        /// Plays local PCM and completes after playback, fallback, and cleanup finish.
+        /// </summary>
+        public Task PlayOneShotAsync(string talkgroupId, byte[] audioData, CancellationToken cancellationToken = default)
+        {
+            if (App.NoAudio || audioData == null || audioData.Length == 0)
+                return Task.CompletedTask;
 
             AudioDeviceResolver.AudioDeviceSelection deviceSelection = ResolveTalkgroupOutputDevice(talkgroupId);
 
-            Task.Run(() =>
+            return Task.Run(() =>
             {
                 IWavePlayer player = null;
                 IWaveProvider playbackProvider = null;

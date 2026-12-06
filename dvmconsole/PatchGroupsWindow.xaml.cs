@@ -604,6 +604,11 @@ namespace dvmconsole
         {
             if (sender is not Button button || button.Tag is not PatchTabContext context)
                 return;
+            if (App.NoAudio && !context.IsPttActive)
+            {
+                MessageBox.Show(App.NO_AUDIO_MESSAGE, "No Local Audio", MessageBoxButton.OK, MessageBoxImage.Information);
+                return;
+            }
             if (context.GroupType.Equals("patch", StringComparison.OrdinalIgnoreCase) && !context.IsPatchEnabled)
                 return;
             if (!context.IsPttActive && IsAnyGroupEditing)
