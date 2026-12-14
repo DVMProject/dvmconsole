@@ -276,13 +276,15 @@ namespace dvmconsole
 
         /// <summary>
         /// An alert tone send whose file is still loading. Its targets are fixed when Send is clicked;
-        /// stopping a target removes it, and the send is cancelled once no targets remain. Guarded by
-        /// <see cref="toneTransmitSync"/>.
+        /// stopping a target, or disarming the alert tone group it came from, removes it, and the send is
+        /// cancelled once no targets remain. Guarded by <see cref="toneTransmitSync"/>.
         /// </summary>
         private sealed class PendingAlertToneSend
         {
             public CancellationTokenSource Cancel { get; } = new CancellationTokenSource();
             public HashSet<string> TargetKeys { get; } = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            /// <summary>Tone transmit keys of the targets that are members of each armed alert tone group, by group name.</summary>
+            public Dictionary<string, HashSet<string>> GroupTargetKeys { get; } = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
         }
 
         private sealed class GeneratedToneStep
@@ -2639,8 +2641,11 @@ namespace dvmconsole
         /// <summary>
         /// Registers an alert tone send that is loading its file, so the stop paths can cancel it.
         /// </summary>
+        /// <param name="targets">The send's targets, as resolved when Send was clicked.</param>
+        /// <param name="includeArmedGroups">Record which targets each armed alert tone group contributed,
+        /// matched the same way as a playing tone's group session, so disarming a group can drop them.</param>
         /// <returns>The registration, or null while resources reload or the console shuts down.</returns>
-        private PendingAlertToneSend BeginPendingAlertToneSend(IEnumerable<ChannelBox> targets)
+        private PendingAlertToneSend BeginPendingAlertToneSend(IReadOnlyList<ChannelBox> targets, bool includeArmedGroups)
         {
             if (isReloadingResources || isShuttingDown)
                 return null;
@@ -2651,6 +2656,23 @@ namespace dvmconsole
                 string key = GetToneTransmitKey(channel);
                 if (!string.IsNullOrWhiteSpace(key))
                     pending.TargetKeys.Add(key);
+            }
+
+            if (includeArmedGroups)
+            {
+                foreach (var group in activeAlertToneGroupTargets)
+                {
+                    HashSet<string> memberKeys = (group.Value ?? new List<SettingsManager.PatchTalkgroupMember>())
+                        .Select(member => BuildPatchTargetKey(member.SystemName, member.Tgid))
+                        .ToHashSet(StringComparer.OrdinalIgnoreCase);
+                    HashSet<string> groupKeys = targets
+                        .Where(channel => memberKeys.Contains(BuildPatchTargetKey(channel.ResourceSystemName, channel.DstId)))
+                        .Select(GetToneTransmitKey)
+                        .Where(key => !string.IsNullOrWhiteSpace(key))
+                        .ToHashSet(StringComparer.OrdinalIgnoreCase);
+                    if (groupKeys.Count > 0)
+                        pending.GroupTargetKeys[group.Key] = groupKeys;
+                }
             }
 
             lock (toneTransmitSync)
@@ -2691,6 +2713,30 @@ namespace dvmconsole
                     continue;
 
                 found = true;
+                if (pending.TargetKeys.Count == 0)
+                    pending.Cancel.Cancel();
+            }
+
+            return found;
+        }
+
+        /// <summary>
+        /// Removes a disarmed alert tone group's targets from every loading send, as disarming cancels the
+        /// group's legs of a playing tone; a send left without targets is cancelled. The caller holds
+        /// <see cref="toneTransmitSync"/>.
+        /// </summary>
+        /// <returns>True when a loading send had targets from <paramref name="groupName"/>.</returns>
+        private bool CancelPendingAlertToneSendsForGroupLocked(string groupName)
+        {
+            bool found = false;
+            foreach (PendingAlertToneSend pending in pendingAlertToneSends)
+            {
+                if (!pending.GroupTargetKeys.Remove(groupName, out HashSet<string> groupKeys))
+                    continue;
+
+                found = true;
+                foreach (string key in groupKeys)
+                    pending.TargetKeys.Remove(key);
                 if (pending.TargetKeys.Count == 0)
                     pending.Cancel.Cancel();
             }
@@ -3143,7 +3189,7 @@ namespace dvmconsole
             }
 
             // decoding a long capture takes a while: load off the UI thread, cancellable by the tone stop paths
-            PendingAlertToneSend pending = BeginPendingAlertToneSend(requested);
+            PendingAlertToneSend pending = BeginPendingAlertToneSend(requested, includeArmedGroups);
             if (pending == null)
                 return false;
 
@@ -7381,6 +7427,10 @@ namespace dvmconsole
                     foreach (CancellationTokenSource cancelSource in session.Cancels.ToArray())
                         cancelSource.Cancel();
                 }
+
+                // the same for a send still loading its file: drop this group's targets from it
+                lock (toneTransmitSync)
+                    CancelPendingAlertToneSendsForGroupLocked(groupName);
             }
 
             foreach (SettingsManager.PatchTalkgroupMember member in e.Members ?? new List<SettingsManager.PatchTalkgroupMember>())
