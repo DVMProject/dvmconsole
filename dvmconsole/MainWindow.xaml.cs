@@ -4113,7 +4113,9 @@ namespace dvmconsole
 
             AddConsoleEventHistoryEntry("Console stopped");
 
-            if (!noSaveSettingsOnClose)
+            // A missing codeplug or a partially rebuilt view is not an intentional deselect-all.
+            if (!noSaveSettingsOnClose && windowLoaded && !isReloadingResources &&
+                Codeplug != null && settingsManager.ShowChannels)
                 PersistSelectedResourceState(saveSettings: false);
 
             isShuttingDown = true;
