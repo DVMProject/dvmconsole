@@ -204,6 +204,7 @@ namespace dvmconsole
         private readonly object toneTransmitSync = new object();
         private readonly Dictionary<string, CancellationTokenSource> activeToneTransmitCancels = new Dictionary<string, CancellationTokenSource>(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<CancellationTokenSource, TaskCompletionSource> toneTransmitCompletions = new();
+        private readonly HashSet<PendingAlertToneSend> pendingAlertToneSends = new HashSet<PendingAlertToneSend>();
         private System.Windows.Threading.DispatcherTimer alertToneScheduleTimer;
         private bool alertToneScheduleCheckInProgress;
 
@@ -271,6 +272,17 @@ namespace dvmconsole
             /// past the end, is encoded normally.
             /// </summary>
             public byte[][] P25ImbeFramesByFrame { get; set; } = Array.Empty<byte[]>();
+        }
+
+        /// <summary>
+        /// An alert tone send whose file is still loading. Its targets are fixed when Send is clicked;
+        /// stopping a target removes it, and the send is cancelled once no targets remain. Guarded by
+        /// <see cref="toneTransmitSync"/>.
+        /// </summary>
+        private sealed class PendingAlertToneSend
+        {
+            public CancellationTokenSource Cancel { get; } = new CancellationTokenSource();
+            public HashSet<string> TargetKeys { get; } = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         }
 
         private sealed class GeneratedToneStep
@@ -1190,6 +1202,7 @@ namespace dvmconsole
             {
                 foreach (CancellationTokenSource cancel in activeToneTransmitCancels.Values)
                     TryResourceCleanup(cancel.Cancel);
+                TryResourceCleanup(CancelAllPendingAlertToneSendsLocked);
                 tones = toneTransmitCompletions.Values.Select(completion => completion.Task).ToArray();
             }
             TryResourceCleanup(StopAllPatchPttTargets);
@@ -2623,6 +2636,84 @@ namespace dvmconsole
             cancelSource?.Dispose();
         }
 
+        /// <summary>
+        /// Registers an alert tone send that is loading its file, so the stop paths can cancel it.
+        /// </summary>
+        /// <returns>The registration, or null while resources reload or the console shuts down.</returns>
+        private PendingAlertToneSend BeginPendingAlertToneSend(IEnumerable<ChannelBox> targets)
+        {
+            if (isReloadingResources || isShuttingDown)
+                return null;
+
+            PendingAlertToneSend pending = new PendingAlertToneSend();
+            foreach (ChannelBox channel in targets)
+            {
+                string key = GetToneTransmitKey(channel);
+                if (!string.IsNullOrWhiteSpace(key))
+                    pending.TargetKeys.Add(key);
+            }
+
+            lock (toneTransmitSync)
+                pendingAlertToneSends.Add(pending);
+            return pending;
+        }
+
+        /// <summary>
+        /// Unregisters a loading send once its file is loaded, failed or was cancelled.
+        /// </summary>
+        /// <returns>The target keys still wanted, and whether the send was cancelled.</returns>
+        private (HashSet<string> RemainingKeys, bool Cancelled) EndPendingAlertToneSend(PendingAlertToneSend pending)
+        {
+            HashSet<string> remaining;
+            bool cancelled;
+            lock (toneTransmitSync)
+            {
+                pendingAlertToneSends.Remove(pending);
+                remaining = new HashSet<string>(pending.TargetKeys, StringComparer.OrdinalIgnoreCase);
+                cancelled = pending.Cancel.IsCancellationRequested;
+            }
+
+            pending.Cancel.Dispose();
+            return (remaining, cancelled);
+        }
+
+        /// <summary>
+        /// Removes one target from every loading send; a send left without targets is cancelled.
+        /// The caller holds <see cref="toneTransmitSync"/>.
+        /// </summary>
+        /// <returns>True when a loading send targeted <paramref name="key"/>.</returns>
+        private bool CancelPendingAlertToneSendsForKeyLocked(string key)
+        {
+            bool found = false;
+            foreach (PendingAlertToneSend pending in pendingAlertToneSends)
+            {
+                if (!pending.TargetKeys.Remove(key))
+                    continue;
+
+                found = true;
+                if (pending.TargetKeys.Count == 0)
+                    pending.Cancel.Cancel();
+            }
+
+            return found;
+        }
+
+        /// <summary>Cancels every loading alert tone send. The caller holds <see cref="toneTransmitSync"/>.</summary>
+        private void CancelAllPendingAlertToneSendsLocked()
+        {
+            foreach (PendingAlertToneSend pending in pendingAlertToneSends)
+            {
+                pending.TargetKeys.Clear();
+                pending.Cancel.Cancel();
+            }
+        }
+
+        /// <summary>Whether a loading alert tone send targets <paramref name="key"/>. The caller holds <see cref="toneTransmitSync"/>.</summary>
+        private bool IsAlertToneSendPendingLocked(string key)
+        {
+            return pendingAlertToneSends.Any(pending => pending.TargetKeys.Contains(key));
+        }
+
         private bool StopTonePlaybackForChannel(ChannelBox channel, bool sendFallbackEndSignal)
         {
             if (channel == null)
@@ -2639,6 +2730,10 @@ namespace dvmconsole
                     cancelledActiveTone = true;
                     cancelSource.Cancel();
                 }
+
+                // a send still loading its file counts as this card's tone
+                if (!string.IsNullOrWhiteSpace(key) && CancelPendingAlertToneSendsForKeyLocked(key))
+                    cancelledActiveTone = true;
             }
 
             audioManager.StopOneShot(key);
@@ -3034,19 +3129,73 @@ namespace dvmconsole
                 return false;
             }
 
+            // the targets are the selection when Send was clicked, not when loading ends; for an alert tone
+            // that includes the armed group members, which GetAlertToneRequestedChannels adds
+            bool includeArmedGroups = !forHold && targetChannel == null;
+            List<ChannelBox> requested = GetAlertToneRequestedChannels(forHold, targetChannel)
+                .Where(channel => channel != null)
+                .Distinct()
+                .ToList();
+            if (requested.Count == 0)
+            {
+                MessageBox.Show("Select a resource before sending tones.", "Alert Tone", MessageBoxButton.OK, MessageBoxImage.Information);
+                return false;
+            }
+
+            // decoding a long capture takes a while: load off the UI thread, cancellable by the tone stop paths
+            PendingAlertToneSend pending = BeginPendingAlertToneSend(requested);
+            if (pending == null)
+                return false;
+
+            GeneratedTonePayload payload = null;
+            HashSet<string> remainingKeys;
+            bool cancelled;
             try
             {
-                // load before anything awaits, as for WAV tones: targets, armed groups and stop requests then
-                // all apply to the selection at the moment of the click, with no pending send in between
-                GeneratedTonePayload payload = LoadCustomAlertTonePayload(filePath);
+                CancellationToken loadToken = pending.Cancel.Token;
+                payload = await Task.Run(() => LoadCustomAlertTonePayload(filePath, loadToken), loadToken);
+            }
+            catch (OperationCanceledException)
+            {
+                // reported below with the other cancellations
+            }
+            catch (Exception ex)
+            {
+                EndPendingAlertToneSend(pending);
+                ShowConsoleTransmitError($"Failed to process alert tone: {ex.Message}", "Error", MessageBoxImage.Error);
+                Log.StackTrace(ex, false);
+                return false;
+            }
+
+            (remainingKeys, cancelled) = EndPendingAlertToneSend(pending);
+
+            // a target stopped while loading clears its alert tone selection, as a stopped tone does
+            List<ChannelBox> targets = new List<ChannelBox>();
+            foreach (ChannelBox channel in requested)
+            {
+                if (!cancelled && payload != null && remainingKeys.Contains(GetToneTransmitKey(channel)))
+                    targets.Add(channel);
+                else if (!forHold)
+                    channel.PageState = false;
+            }
+
+            if (targets.Count == 0)
+            {
+                Log.WriteLine($"Alert tone '{Path.GetFileName(filePath)}' cancelled while loading.");
+                return false;
+            }
+
+            try
+            {
                 return await SendGeneratedTonePayloadAsync(
                     payload,
-                    GetAlertToneRequestedChannels(forHold, targetChannel),
+                    targets,
                     "ALRT TONE",
                     clearPageStateAfterSend: !forHold,
                     sendStartSignal: !forHold,
                     "Alert Tone",
-                    includeArmedGroups: !forHold && targetChannel == null);
+                    includeArmedGroups: includeArmedGroups,
+                    armedGroupTargetsResolved: true);
             }
             catch (Exception ex)
             {
@@ -3061,13 +3210,18 @@ namespace dvmconsole
         /// channels transmit unchanged.
         /// </summary>
         /// <param name="filePath">Alert tone file path.</param>
+        /// <param name="cancellationToken">Stops decoding a capture part way.</param>
         /// <returns>Padded, normalized PCM and, for a capture, the codeword for each of its frames.</returns>
-        private static GeneratedTonePayload LoadCustomAlertTonePayload(string filePath)
+        private static GeneratedTonePayload LoadCustomAlertTonePayload(string filePath, CancellationToken cancellationToken)
         {
             if (!P25CapturedTone.IsCaptureFile(filePath))
-                return new GeneratedTonePayload { PcmData = LoadCustomAlertTonePcm(filePath), GpioTrigger = ConsoleGpioTrigger.AlertToneTx };
+            {
+                GeneratedTonePayload wav = new GeneratedTonePayload { PcmData = LoadCustomAlertTonePcm(filePath), GpioTrigger = ConsoleGpioTrigger.AlertToneTx };
+                cancellationToken.ThrowIfCancellationRequested();
+                return wav;
+            }
 
-            P25CapturedTone capture = P25CapturedTone.Load(filePath);
+            P25CapturedTone capture = P25CapturedTone.Load(filePath, cancellationToken);
 
             // the decoded audio (local monitor, volume meter, non-P25 channels) is prepared like a WAV tone;
             // padding is whole frames, so codeword i stays aligned with its frame after the lead-in
@@ -3251,7 +3405,8 @@ namespace dvmconsole
             bool sendStartSignal,
             string messageTitle,
             bool forHold = false,
-            bool includeArmedGroups = false)
+            bool includeArmedGroups = false,
+            bool armedGroupTargetsResolved = false)
         {
             if (payload?.PcmData == null || payload.PcmData.Length == 0)
                 return false;
@@ -3259,7 +3414,8 @@ namespace dvmconsole
             List<ChannelBox> requested = (requestedChannels ?? Enumerable.Empty<ChannelBox>())
                 .Where(channel => channel != null)
                 .ToList();
-            if (includeArmedGroups)
+            // a caller that resolved armed group members earlier (when Send was clicked) passes them in requestedChannels
+            if (includeArmedGroups && !armedGroupTargetsResolved)
                 requested.AddRange(GetActiveAlertToneGroupTargetChannels());
 
             if (requested.Count == 0)
@@ -7541,7 +7697,8 @@ namespace dvmconsole
                 return 0;
             lock (toneTransmitSync)
             {
-                if (activeToneTransmitCancels.ContainsKey(GetToneTransmitKey(channelBox)))
+                string toneKey = GetToneTransmitKey(channelBox);
+                if (activeToneTransmitCancels.ContainsKey(toneKey) || IsAlertToneSendPendingLocked(toneKey))
                     return 0;
             }
 

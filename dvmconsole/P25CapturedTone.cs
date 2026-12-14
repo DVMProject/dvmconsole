@@ -94,9 +94,11 @@ namespace dvmconsole
         /// Reads a capture and decodes it with the built-in IMBE decoder.
         /// </summary>
         /// <param name="filePath">Path of the .imbe file.</param>
+        /// <param name="cancellationToken">Checked between frames while decoding.</param>
         /// <returns>The capture's codewords and decoded audio.</returns>
         /// <exception cref="InvalidOperationException">The file is not a valid capture.</exception>
-        public static P25CapturedTone Load(string filePath)
+        /// <exception cref="OperationCanceledException">Cancelled while decoding.</exception>
+        public static P25CapturedTone Load(string filePath, CancellationToken cancellationToken = default)
         {
             // refuse an oversized file before reading it into memory
             if (new FileInfo(filePath).Length > MAX_BYTES)
@@ -110,6 +112,8 @@ namespace dvmconsole
             {
                 for (int i = 0; i < codewords.Length; i++)
                 {
+                    cancellationToken.ThrowIfCancellationRequested();
+
                     // decode a copy: the codewords must reach the network exactly as captured
                     byte[] codeword = (byte[])codewords[i].Clone();
                     Array.Clear(samples, 0, samples.Length);
