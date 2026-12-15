@@ -36,6 +36,7 @@
                 <MenuItem Header="_Tones">
                     <MenuItem Header="_QCII" Click="TonePresets_Click" x:Name="menuTonePresets" />
                     <MenuItem Header="_DTMF" Click="DtmfPresets_Click" x:Name="menuDtmfPresets" />
+                    <MenuItem Header="Tone_board" Click="Toneboard_Click" />
                     <MenuItem Header="_Manage Custom Alert Tones" Click="ManageAlertTones_Click" />
                 </MenuItem>
             </MenuItem>
@@ -71,6 +72,7 @@
                 <MenuItem Header="_Fit Channel Display to Window Size" Click="ResizeCanvasToWindow_Click" x:Name="menuFitToWindow" />
                 <MenuItem Header="_Snap Event History To Window" IsCheckable="True" Checked="ToggleSnapCallHistory_Click" Unchecked="ToggleSnapCallHistory_Click" x:Name="menuSnapCallHistory" />
                 <MenuItem Header="_Groups" Click="PatchGroups_Click" x:Name="menuPatchGroups" />
+                <MenuItem Header="Tone_board" Click="Toneboard_Click" />
                 <Separator />
                 <MenuItem Header="_Always on Top" IsCheckable="True" Checked="ToggleKeepWindowOnTop_Click" Unchecked="ToggleKeepWindowOnTop_Click" x:Name="menuKeepWindowOnTop" />
             </MenuItem>

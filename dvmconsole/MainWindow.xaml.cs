@@ -2014,53 +2014,62 @@ namespace dvmconsole
                 .ToDictionary(group => group.Key, group => group.First(), StringComparer.OrdinalIgnoreCase);
         }
 
+        private ToneboardWindow toneboardWindow;
+
+        private void Toneboard_Click(object sender, RoutedEventArgs e)
+        {
+            if (toneboardWindow == null)
+            {
+                toneboardWindow = new ToneboardWindow(SendAlertTone, ManageAlertTones_Click) { Owner = this };
+                toneboardWindow.Closed += (_, _) => toneboardWindow = null;
+                toneboardWindow.RefreshTones(settingsManager.GetAlertToneConfigs());
+                toneboardWindow.Show();
+            }
+
+            if (toneboardWindow.WindowState == WindowState.Minimized)
+                toneboardWindow.WindowState = WindowState.Normal;
+            toneboardWindow.Activate();
+        }
+
         private void LoadAlertToneWidgets(TabItem defaultTab = null)
         {
+            List<SettingsManager.AlertToneConfig> tones = settingsManager.GetAlertToneConfigs();
+            toneboardWindow?.RefreshTones(tones);
             if (!settingsManager.ShowAlertTones || Codeplug == null)
                 return;
 
             Dictionary<string, TabItem> tabLookup = GetTabLookup();
             TabItem fallbackTab = defaultTab ?? resourceTabs.Items.OfType<TabItem>().FirstOrDefault();
 
-            foreach (SettingsManager.AlertToneConfig alertToneConfig in settingsManager.GetAlertToneConfigs())
+            foreach (var tone in tones)
             {
-                if (string.IsNullOrWhiteSpace(alertToneConfig?.FilePath))
-                    continue;
-                if (!string.IsNullOrWhiteSpace(alertToneConfig.TabName) &&
-                    settingsManager.IsResourceZoneHidden(alertToneConfig.TabName))
-                    continue;
-
-                AlertTone alertTone = new AlertTone(alertToneConfig.Id, alertToneConfig.FilePath, alertToneConfig.DisplayName);
-                alertTone.OnAlertTone += SendAlertTone;
-                alertTone.MouseRightButtonDown += AlertTone_MouseRightButtonDown;
-                alertTone.MouseRightButtonUp += AlertTone_MouseRightButtonUp;
-                alertTone.MouseMove += AlertTone_MouseMove;
-
-                if (alertToneConfig.Position != null)
+                foreach (var placement in tone.MainTabs)
                 {
-                    Canvas.SetLeft(alertTone, alertToneConfig.Position.X);
-                    Canvas.SetTop(alertTone, alertToneConfig.Position.Y);
-                }
-                else
-                {
-                    Canvas.SetLeft(alertTone, 20);
-                    Canvas.SetTop(alertTone, 20);
-                }
+                    string name = placement.Key;
+                    if (name.Length > 0 && settingsManager.IsResourceZoneHidden(name))
+                        continue;
 
-                TabItem targetTab = fallbackTab;
-                if (!string.IsNullOrWhiteSpace(alertToneConfig.TabName) &&
-                    tabLookup.TryGetValue(alertToneConfig.TabName, out TabItem assignedTab))
-                {
-                    targetTab = assignedTab;
+                    if (!tabLookup.TryGetValue(name, out TabItem targetTab))
+                    {
+                        // Keep the single-tab fallback without piling multiple missing zones onto tab one.
+                        if (tone.MainTabs.Count > 1)
+                            continue;
+                        targetTab = fallbackTab;
+                    }
+
+                    AlertTone chip = new AlertTone(tone.Id, tone.FilePath, tone.DisplayName) { PlacementTab = name };
+                    chip.OnAlertTone += SendAlertTone;
+                    chip.MouseRightButtonDown += AlertTone_MouseRightButtonDown;
+                    chip.MouseRightButtonUp += AlertTone_MouseRightButtonUp;
+                    chip.MouseMove += AlertTone_MouseMove;
+                    Canvas.SetLeft(chip, placement.Value.X);
+                    Canvas.SetTop(chip, placement.Value.Y);
+                    Canvas canvas = targetTab != null && tabCanvases.TryGetValue(targetTab, out Canvas assigned)
+                        ? assigned : channelsCanvas;
+                    canvas.Children.Add(chip);
+                    if (targetTab != null)
+                        elementToTabMap[chip] = targetTab;
                 }
-
-                Canvas targetCanvas = targetTab != null && tabCanvases.ContainsKey(targetTab)
-                    ? tabCanvases[targetTab]
-                    : channelsCanvas;
-
-                targetCanvas.Children.Add(alertTone);
-                if (targetTab != null)
-                    elementToTabMap[alertTone] = targetTab;
             }
         }
 
@@ -5524,13 +5533,56 @@ namespace dvmconsole
             }
         }
 
-        /// <summary>
-        /// 
-        /// </summary>
-        /// <param name="sender"></param>
-        /// <param name="e"></param>
+        /// <summary>Reserve existing placements first, then fit new chips into open grid cells per tab.</summary>
+        private void PlaceNewAlertTones(List<SettingsManager.AlertToneConfig> tones)
+        {
+            Dictionary<string, TabItem> tabLookup = GetTabLookup();
+            foreach (var group in tones.SelectMany(tone => tone.MainTabs.Keys.Select(tab => (tab, tone)))
+                .GroupBy(entry => entry.tab, StringComparer.OrdinalIgnoreCase))
+            {
+                if (!group.Any(entry => entry.tone.MainTabs[entry.tab] == null))
+                    continue;
+
+                var occupied = new List<Rect>();
+                double width = ActualWidth;
+                if (tabLookup.TryGetValue(group.Key, out TabItem tab) && tabCanvases.TryGetValue(tab, out Canvas canvas))
+                {
+                    if (canvas.ActualWidth > 200)
+                        width = Math.Min(width, canvas.ActualWidth);
+                    foreach (FrameworkElement widget in canvas.Children.OfType<FrameworkElement>())
+                    {
+                        if (widget is ChannelBox or WebStreamChip or SystemStatusBox)
+                            occupied.Add(new Rect(GetCanvasLeft(widget), GetCanvasTop(widget),
+                                widget.Width > 0 ? widget.Width : widget.ActualWidth,
+                                widget.Height > 0 ? widget.Height : widget.ActualHeight));
+                    }
+                }
+
+                foreach (var entry in group)
+                {
+                    ChannelPosition position = entry.tone.MainTabs[entry.tab];
+                    if (position != null)
+                        occupied.Add(new Rect(position.X, position.Y, 105, 55));
+                }
+
+                int columns = Math.Max(1, (int)((width - 40) / 110));
+                int index = 0;
+                foreach (var entry in group.Where(entry => entry.tone.MainTabs[entry.tab] == null))
+                {
+                    Rect cell;
+                    do
+                    {
+                        cell = new Rect(20 + index % columns * 110, 20 + index / columns * 60, 105, 55);
+                        index++;
+                    } while (occupied.Any(rect => rect.IntersectsWith(cell)));
+                    entry.tone.MainTabs[entry.tab] = new ChannelPosition { X = cell.X, Y = cell.Y };
+                }
+            }
+        }
+
         private void ManageAlertTones_Click(object sender, RoutedEventArgs e)
         {
+            List<string> tabs = GetAlertToneTabNames();
             List<AlertToneManagerWindow.AlertToneManagerItem> alertTones =
                 settingsManager.GetAlertToneConfigs()
                 .Select(config => new AlertToneManagerWindow.AlertToneManagerItem
@@ -5538,7 +5590,8 @@ namespace dvmconsole
                     Id = config.Id,
                     DisplayName = config.DisplayName,
                     FilePath = config.FilePath,
-                    TabName = string.IsNullOrWhiteSpace(config.TabName) ? GetAlertToneTabNames().First() : config.TabName
+                    MainTabs = config.MainTabs.Keys.Select(name => name.Length == 0 ? tabs[0] : name).ToList(),
+                    BoardTabs = config.ToneboardTabs
                 })
                 .ToList();
 
@@ -5546,7 +5599,7 @@ namespace dvmconsole
                 .ToDictionary(schedule => schedule.Id, StringComparer.OrdinalIgnoreCase);
             AlertToneManagerWindow managerWindow = new AlertToneManagerWindow(
                 alertTones,
-                GetAlertToneTabNames(),
+                tabs,
                 originalSchedules.Values,
                 BuildAlertToneScheduleTargetOptions(),
                 (items, schedules) =>
@@ -5559,21 +5612,29 @@ namespace dvmconsole
                     .Where(item => !string.IsNullOrWhiteSpace(item.FilePath))
                     .Select(item =>
                     {
-                        ChannelPosition position = existingConfigs.TryGetValue(item.Id, out SettingsManager.AlertToneConfig existing)
-                            ? existing.Position
-                            : new ChannelPosition { X = 20, Y = 20 };
+                        existingConfigs.TryGetValue(item.Id, out var existing);
+                        var placements = new Dictionary<string, ChannelPosition>(StringComparer.OrdinalIgnoreCase);
+                        foreach (string name in item.MainTabs)
+                        {
+                            ChannelPosition position = null;
+                            if (existing != null && !existing.MainTabs.TryGetValue(name, out position) &&
+                                name.Equals(tabs[0], StringComparison.OrdinalIgnoreCase))
+                                existing.MainTabs.TryGetValue(string.Empty, out position);
+                            placements[name] = position;
+                        }
 
                         return new SettingsManager.AlertToneConfig
                         {
                             Id = item.Id,
                             DisplayName = item.DisplayName,
                             FilePath = item.FilePath,
-                            TabName = item.TabName,
-                            Position = position
+                            MainTabs = placements,
+                            ToneboardTabs = item.BoardTabs
                         };
                     })
                     .ToList();
 
+                PlaceNewAlertTones(updatedConfigs);
                 settingsManager.SaveAlertToneConfigs(updatedConfigs);
                 Dictionary<string, SettingsManager.AlertToneScheduleConfig> currentSchedules = settingsManager.GetAlertToneScheduleConfigs()
                     .ToDictionary(schedule => schedule.Id, StringComparer.OrdinalIgnoreCase);
@@ -6024,6 +6085,11 @@ namespace dvmconsole
                     elementWidth = sizedChannelBox.Width > 0 ? sizedChannelBox.Width : ChannelBox.NORMAL_CARD_WIDTH;
                     elementHeight = sizedChannelBox.Height > 0 ? sizedChannelBox.Height : ChannelBox.NORMAL_CARD_HEIGHT;
                 }
+                else if (element is AlertTone chip)
+                {
+                    elementWidth = chip.Width;
+                    elementHeight = chip.Height;
+                }
                 else if (element is WebStreamChip)
                 {
                     elementWidth = streamWidth;
@@ -6042,7 +6108,7 @@ namespace dvmconsole
                 }
                 else if (element is AlertTone alertTone)
                 {
-                    settingsManager.UpdateAlertTonePositionById(alertTone.AlertToneId, x, y);
+                    settingsManager.UpdateAlertTonePositionById(alertTone.AlertToneId, alertTone.PlacementTab, x, y);
                 }
                 else if (element is WebStreamChip streamChip)
                 {
@@ -6304,7 +6370,7 @@ namespace dvmconsole
                         .FirstOrDefault(t => string.Equals(t.Id, alertTone.AlertToneId, StringComparison.OrdinalIgnoreCase));
                     if (config != null)
                     {
-                        config.Position = new ChannelPosition { X = left, Y = top };
+                        config.MainTabs[alertTone.PlacementTab] = new ChannelPosition { X = left, Y = top };
                         alertToneChanged = true;
                     }
                 }
@@ -7975,7 +8041,7 @@ namespace dvmconsole
             {
                 double x = Canvas.GetLeft(alertTone);
                 double y = Canvas.GetTop(alertTone);
-                settingsManager.UpdateAlertTonePositionById(alertTone.AlertToneId, x, y);
+                settingsManager.UpdateAlertTonePositionById(alertTone.AlertToneId, alertTone.PlacementTab, x, y);
 
                 ChannelBox_MouseRightButtonUp(sender, e);
             }

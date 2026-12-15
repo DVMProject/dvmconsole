@@ -57,6 +57,9 @@ namespace dvmconsole.Controls
         /// </summary>
         public string AlertToneId { get; set; }
 
+        /// <summary>Saved placement key, even when shown on a fallback resource tab.</summary>
+        public string PlacementTab { get; set; } = string.Empty;
+
         /// <summary>
         /// 
         /// </summary>

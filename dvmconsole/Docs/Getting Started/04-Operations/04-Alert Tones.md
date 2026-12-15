@@ -42,7 +42,7 @@ The Alert Tone Manager lets you:
 - add a new alert tone
 - rename an alert tone
 - replace the backing audio file
-- assign a tone to a tab
+- place a tone on multiple main and Toneboard tabs
 - schedule one-time or recurring timed announcements
 - delete a custom alert tone
 - save changes without closing the manager
@@ -121,11 +121,15 @@ Use the confirmation prompt to avoid accidental removal.
 
 ---
 
-# Tab Assignment
+# Toneboard and Tab Assignment
 
-Custom alert tones can be assigned to a tab/resource tab when supported by the current codeplug layout.
+Open **View > Toneboard** or **Commands > Tones > Toneboard**. The board stays open while you use Console. Its bell buttons transmit to the same targets as the main window. They are not a local preview.
 
-This keeps custom tones near the resources you use with them.
+In **Manage Custom Alert Tones**, check one or more **Main tabs** or **Toneboard tabs** for each tone. For a board-only tone, clear the main tabs. To create a group, select a tone, enter a new tab name and click **Add to selected tone**. Only tabs with tones appear on the board.
+
+Right-click either selector and choose **Fill Up** or **Fill Down** to replace that column's assignments in all rows above or below. Click **Save** to apply your changes.
+
+Main-window copies can be positioned independently. They share one name, file and set of timed announcements. Hover over a shortened name to read it in full.
 
 ---
 

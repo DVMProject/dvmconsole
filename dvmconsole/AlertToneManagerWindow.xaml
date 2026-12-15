@@ -31,62 +31,97 @@
                        Text="Manage Custom Alert Tones" />
             <TextBlock Margin="0,6,0,0"
                        Opacity="0.8"
-                       Text="Add custom alert tones, assign them to tabs, and schedule timed announcements on specific resources." />
+                       Text="Check one or more tabs per tone. Right-click a selector to fill up or down. Clear Main tabs for a Toneboard-only tone." />
         </StackPanel>
 
         <TabControl Grid.Row="2">
-            <TabItem Header="Alert Tones">
+            <TabItem Header="Alert Tones" x:Name="TonesTab">
                 <Border Padding="1"
                         CornerRadius="8"
                         BorderBrush="{DynamicResource MaterialDesignDivider}"
                         BorderThickness="1"
                         Background="{DynamicResource MaterialDesignCardBackground}">
-                    <DataGrid x:Name="AlertToneGrid"
-                              ItemsSource="{Binding AlertTones}"
-                              AutoGenerateColumns="False"
-                              CanUserAddRows="False"
-                              CanUserDeleteRows="False"
-                              HeadersVisibility="Column"
-                              IsReadOnly="False"
-                              Margin="0"
-                              GridLinesVisibility="Horizontal"
-                              SelectionMode="Single"
-                              SelectionUnit="FullRow">
-                        <DataGrid.Columns>
-                            <DataGridTextColumn Header="Name"
-                                                Binding="{Binding DisplayName, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                                                Width="180"
-                                                IsReadOnly="False" />
-                            <DataGridTemplateColumn Header="File"
-                                                    Width="*">
-                                <DataGridTemplateColumn.CellTemplate>
-                                    <DataTemplate>
-                                        <DockPanel LastChildFill="True">
-                                            <Button Content="Browse"
-                                                    Width="72"
-                                                    Height="28"
-                                                    Margin="0,0,10,0"
-                                                    DockPanel.Dock="Left"
-                                                    Click="Browse_Click"
-                                                    Style="{StaticResource MaterialDesignOutlinedButton}" />
-                                            <TextBlock Text="{Binding FilePath}"
-                                                       VerticalAlignment="Center"
-                                                       TextTrimming="CharacterEllipsis" />
-                                        </DockPanel>
-                                    </DataTemplate>
-                                </DataGridTemplateColumn.CellTemplate>
-                            </DataGridTemplateColumn>
-                            <DataGridTemplateColumn Header="Tab"
-                                                    Width="180">
-                                <DataGridTemplateColumn.CellTemplate>
-                                    <DataTemplate>
-                                        <ComboBox ItemsSource="{Binding DataContext.AvailableTabs, RelativeSource={RelativeSource AncestorType=Window}}"
-                                                  SelectedItem="{Binding TabName, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
-                                    </DataTemplate>
-                                </DataGridTemplateColumn.CellTemplate>
-                            </DataGridTemplateColumn>
-                        </DataGrid.Columns>
-                    </DataGrid>
+                    <DockPanel>
+                        <DockPanel DockPanel.Dock="Top" Margin="12,6,12,8">
+                            <Button Content="Add to selected tone" Margin="12,0,0,0" Height="32" DockPanel.Dock="Right"
+                                    Click="AddBoardTab_Click" Style="{StaticResource MaterialDesignOutlinedButton}" />
+                            <TextBox x:Name="NewTabName" Width="180" MaxLength="40" VerticalAlignment="Center"
+                                     DockPanel.Dock="Right" materialDesign:HintAssist.Hint="New toneboard tab" />
+                            <TextBlock Text="Select a tone to create a custom Toneboard tab." VerticalAlignment="Center" Opacity="0.8" />
+                        </DockPanel>
+                        <DataGrid x:Name="AlertToneGrid"
+                                  ItemsSource="{Binding AlertTones}"
+                                  AutoGenerateColumns="False"
+                                  CanUserAddRows="False"
+                                  CanUserDeleteRows="False"
+                                  HeadersVisibility="Column"
+                                  IsReadOnly="False"
+                                  Margin="0"
+                                  GridLinesVisibility="Horizontal"
+                                  SelectionMode="Single"
+                                  SelectionUnit="FullRow">
+                            <DataGrid.Columns>
+                                <DataGridTextColumn Header="Name"
+                                                    Binding="{Binding DisplayName, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                    Width="180"
+                                                    IsReadOnly="False" />
+                                <DataGridTemplateColumn Header="File"
+                                                        Width="*">
+                                    <DataGridTemplateColumn.CellTemplate>
+                                        <DataTemplate>
+                                            <DockPanel LastChildFill="True">
+                                                <Button Content="Browse"
+                                                        Width="72"
+                                                        Padding="6,0"
+                                                        Height="28"
+                                                        Margin="0,0,10,0"
+                                                        DockPanel.Dock="Left"
+                                                        Click="Browse_Click"
+                                                        Style="{StaticResource MaterialDesignOutlinedButton}" />
+                                                <TextBlock Text="{Binding FilePath}"
+                                                           VerticalAlignment="Center"
+                                                           TextTrimming="CharacterEllipsis" />
+                                            </DockPanel>
+                                        </DataTemplate>
+                                    </DataGridTemplateColumn.CellTemplate>
+                                </DataGridTemplateColumn>
+                                <DataGridTemplateColumn Header="Main tabs" Width="190" IsReadOnly="True">
+                                    <DataGridTemplateColumn.CellTemplate>
+                                        <DataTemplate>
+                                            <ComboBox Tag="Main" SelectedIndex="0" IsTextSearchEnabled="False"
+                                                      DropDownOpened="Tabs_DropDownOpened" DropDownClosed="Tabs_DropDownClosed"
+                                                      PreviewMouseRightButtonUp="FillTabs_RightClick" ToolTip="{Binding MainSummary}">
+                                                <ComboBoxItem Visibility="Collapsed" Content="{Binding}">
+                                                    <ComboBoxItem.ContentTemplate>
+                                                        <DataTemplate>
+                                                            <TextBlock Text="{Binding MainSummary}" TextTrimming="CharacterEllipsis" />
+                                                        </DataTemplate>
+                                                    </ComboBoxItem.ContentTemplate>
+                                                </ComboBoxItem>
+                                            </ComboBox>
+                                        </DataTemplate>
+                                    </DataGridTemplateColumn.CellTemplate>
+                                </DataGridTemplateColumn>
+                                <DataGridTemplateColumn Header="Toneboard tabs" Width="190" IsReadOnly="True">
+                                    <DataGridTemplateColumn.CellTemplate>
+                                        <DataTemplate>
+                                            <ComboBox Tag="Board" SelectedIndex="0" IsTextSearchEnabled="False"
+                                                      DropDownOpened="Tabs_DropDownOpened" DropDownClosed="Tabs_DropDownClosed"
+                                                      PreviewMouseRightButtonUp="FillTabs_RightClick" ToolTip="{Binding BoardSummary}">
+                                                <ComboBoxItem Visibility="Collapsed" Content="{Binding}">
+                                                    <ComboBoxItem.ContentTemplate>
+                                                        <DataTemplate>
+                                                            <TextBlock Text="{Binding BoardSummary}" TextTrimming="CharacterEllipsis" />
+                                                        </DataTemplate>
+                                                    </ComboBoxItem.ContentTemplate>
+                                                </ComboBoxItem>
+                                            </ComboBox>
+                                        </DataTemplate>
+                                    </DataGridTemplateColumn.CellTemplate>
+                                </DataGridTemplateColumn>
+                            </DataGrid.Columns>
+                        </DataGrid>
+                    </DockPanel>
                 </Border>
             </TabItem>
 
@@ -204,7 +239,7 @@
                         Click="Add_Click"
                         Style="{StaticResource MaterialDesignRaisedButton}" />
                 <Button Content="Delete Tone"
-                        Width="105"
+                        Width="115"
                         Height="34"
                         Margin="0,0,10,0"
                         Click="Delete_Click"
@@ -214,6 +249,7 @@
                         Height="34"
                         Click="Cancel_Click"
                         Style="{StaticResource MaterialDesignOutlinedButton}" />
+
             </StackPanel>
 
             <StackPanel Orientation="Horizontal"

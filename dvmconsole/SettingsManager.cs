@@ -265,6 +265,35 @@ namespace dvmconsole
             public string FilePath { get; set; } = string.Empty;
             public string TabName { get; set; } = string.Empty;
             public ChannelPosition Position { get; set; } = new ChannelPosition { X = 20, Y = 20 };
+
+            // Null denotes a legacy single placement. An empty dictionary means no main-window chip.
+            public Dictionary<string, ChannelPosition> MainTabs { get; set; }
+            public List<string> ToneboardTabs { get; set; } = new();
+
+            /// <summary>Copies independent placements and keeps the first placement readable by older builds.</summary>
+            public AlertToneConfig Copy()
+            {
+                var tabs = new Dictionary<string, ChannelPosition>(StringComparer.OrdinalIgnoreCase);
+                foreach (var entry in MainTabs ?? new Dictionary<string, ChannelPosition> { [TabName ?? string.Empty] = Position })
+                {
+                    if (entry.Value != null)
+                        tabs[entry.Key.Trim()] = new ChannelPosition { X = entry.Value.X, Y = entry.Value.Y };
+                    else
+                        tabs[entry.Key.Trim()] = new ChannelPosition { X = 20, Y = 20 };
+                }
+
+                return new AlertToneConfig
+                {
+                    Id = string.IsNullOrWhiteSpace(Id) ? Guid.NewGuid().ToString("N") : Id,
+                    FilePath = FilePath?.Trim(),
+                    DisplayName = string.IsNullOrWhiteSpace(DisplayName) ? Path.GetFileNameWithoutExtension(FilePath) : DisplayName.Trim(),
+                    MainTabs = tabs,
+                    TabName = tabs.Keys.FirstOrDefault() ?? string.Empty,
+                    Position = tabs.Values.FirstOrDefault() ?? new ChannelPosition { X = 20, Y = 20 },
+                    ToneboardTabs = (ToneboardTabs ?? new List<string>()).Where(name => !string.IsNullOrWhiteSpace(name))
+                        .Select(name => name.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).ToList()
+                };
+            }
         }
 
         /// <summary>
@@ -1457,20 +1486,23 @@ namespace dvmconsole
             HashSet<string> zoneNames = BuildScopeSet(scope.ZoneNames);
             HashSet<string> alertToneIds = BuildScopeSet(scope.AlertToneIds);
 
-            return (source ?? Enumerable.Empty<AlertToneConfig>())
-                .Where(tone =>
-                    tone != null &&
-                    ((!string.IsNullOrWhiteSpace(tone.TabName) && zoneNames.Contains(tone.TabName.Trim())) ||
-                     (!string.IsNullOrWhiteSpace(tone.Id) && alertToneIds.Contains(tone.Id.Trim()))))
-                .Select(tone => new AlertToneConfig
+            var result = new List<AlertToneConfig>();
+            foreach (AlertToneConfig tone in source ?? Enumerable.Empty<AlertToneConfig>())
+            {
+                if (tone == null)
+                    continue;
+
+                AlertToneConfig copy = tone.Copy();
+                if (!alertToneIds.Contains(copy.Id))
                 {
-                    Id = tone.Id,
-                    DisplayName = tone.DisplayName,
-                    FilePath = tone.FilePath,
-                    TabName = tone.TabName,
-                    Position = tone.Position
-                })
-                .ToList();
+                    foreach (string name in copy.MainTabs.Keys.Where(name => !zoneNames.Contains(name)).ToList())
+                        copy.MainTabs.Remove(name);
+                    if (copy.MainTabs.Count == 0)
+                        continue;
+                }
+                result.Add(copy.Copy());
+            }
+            return result;
         }
 
         private static List<AlertToneScheduleConfig> FilterAlertToneSchedulesByScope(IEnumerable<AlertToneScheduleConfig> source, HashSet<string> channelResourceKeys)
@@ -1533,14 +1565,27 @@ namespace dvmconsole
         {
             HashSet<string> zoneNames = BuildScopeSet(scope.ZoneNames);
             List<AlertToneConfig> scopedTones = FilterAlertTonesByScope(incoming, scope);
-            HashSet<string> incomingIds = BuildScopeSet(scopedTones.Select(tone => tone.Id));
-            List<AlertToneConfig> merged = (current ?? Enumerable.Empty<AlertToneConfig>())
-                .Where(tone => tone == null ||
-                               (!incomingIds.Contains(tone.Id ?? string.Empty) &&
-                                (string.IsNullOrWhiteSpace(tone.TabName) || !zoneNames.Contains(tone.TabName.Trim()))))
-                .ToList();
+            var merged = new List<AlertToneConfig>(scopedTones);
+            foreach (AlertToneConfig tone in current ?? Enumerable.Empty<AlertToneConfig>())
+            {
+                if (tone == null)
+                    continue;
 
-            merged.AddRange(scopedTones);
+                // Importing one zone must not delete copies on other tabs.
+                AlertToneConfig existing = tone.Copy();
+                foreach (string name in existing.MainTabs.Keys.Where(zoneNames.Contains).ToList())
+                    existing.MainTabs.Remove(name);
+
+                AlertToneConfig replacement = scopedTones.FirstOrDefault(item =>
+                    string.Equals(item.Id, existing.Id, StringComparison.OrdinalIgnoreCase));
+                if (replacement != null)
+                {
+                    foreach (var tab in existing.MainTabs)
+                        replacement.MainTabs.TryAdd(tab.Key, tab.Value);
+                }
+                else if (existing.MainTabs.Count > 0 || existing.ToneboardTabs.Count > 0)
+                    merged.Add(existing.Copy());
+            }
             return merged;
         }
 
@@ -1973,40 +2018,10 @@ namespace dvmconsole
             if (AlertTones == null || AlertTones.Count == 0)
                 AlertTones = MigrateLegacyAlertTones();
 
-            List<AlertToneConfig> normalized = AlertTones
-                .Where(t => !string.IsNullOrWhiteSpace(t?.FilePath))
-                .Select(t => new AlertToneConfig
-                {
-                    Id = string.IsNullOrWhiteSpace(t.Id) ? Guid.NewGuid().ToString("N") : t.Id,
-                    DisplayName = string.IsNullOrWhiteSpace(t.DisplayName) ? Path.GetFileNameWithoutExtension(t.FilePath) : t.DisplayName,
-                    FilePath = t.FilePath,
-                    TabName = t.TabName ?? string.Empty,
-                    Position = t.Position ?? new ChannelPosition { X = 20, Y = 20 }
-                })
-                .ToList();
-
-            AlertTones = normalized
-                .Select(t => new AlertToneConfig
-                {
-                    Id = t.Id,
-                    DisplayName = t.DisplayName,
-                    FilePath = t.FilePath,
-                    TabName = t.TabName,
-                    Position = t.Position
-                })
-                .ToList();
+            AlertTones = AlertTones.Where(t => !string.IsNullOrWhiteSpace(t?.FilePath))
+                .Select(t => t.Copy()).ToList();
             SyncLegacyAlertToneState();
-
-            return normalized
-                .Select(t => new AlertToneConfig
-                {
-                    Id = t.Id,
-                    DisplayName = t.DisplayName,
-                    FilePath = t.FilePath,
-                    TabName = t.TabName,
-                    Position = t.Position
-                })
-                .ToList();
+            return AlertTones.Select(t => t.Copy()).ToList();
         }
 
         /// <summary>
@@ -2016,15 +2031,7 @@ namespace dvmconsole
         {
             AlertTones = (configs ?? Enumerable.Empty<AlertToneConfig>())
                 .Where(t => !string.IsNullOrWhiteSpace(t?.FilePath))
-                .Select(t => new AlertToneConfig
-                {
-                    Id = string.IsNullOrWhiteSpace(t.Id) ? Guid.NewGuid().ToString("N") : t.Id,
-                    DisplayName = string.IsNullOrWhiteSpace(t.DisplayName) ? Path.GetFileNameWithoutExtension(t.FilePath) : t.DisplayName.Trim(),
-                    FilePath = t.FilePath.Trim(),
-                    TabName = t.TabName?.Trim() ?? string.Empty,
-                    Position = t.Position ?? new ChannelPosition { X = 20, Y = 20 }
-                })
-                .ToList();
+                .Select(t => t.Copy()).ToList();
 
             SyncLegacyAlertToneState();
             SaveSettings();
@@ -2108,19 +2115,15 @@ namespace dvmconsole
         /// <summary>
         /// Updates an alert tone position by stable config ID.
         /// </summary>
-        public void UpdateAlertTonePositionById(string alertToneId, double x, double y)
+        public void UpdateAlertTonePositionById(string alertToneId, string tabName, double x, double y)
         {
-            if (string.IsNullOrWhiteSpace(alertToneId))
+            List<AlertToneConfig> tones = GetAlertToneConfigs();
+            AlertToneConfig tone = tones.FirstOrDefault(t => string.Equals(t.Id, alertToneId, StringComparison.OrdinalIgnoreCase));
+            if (tone == null || !tone.MainTabs.ContainsKey(tabName))
                 return;
 
-            AlertToneConfig tone = GetAlertToneConfigs()
-                .FirstOrDefault(t => string.Equals(t.Id, alertToneId, StringComparison.OrdinalIgnoreCase));
-            if (tone == null)
-                return;
-
-            tone.Position = new ChannelPosition { X = x, Y = y };
-            SaveAlertToneConfigs(GetAlertToneConfigs()
-                .Select(t => string.Equals(t.Id, tone.Id, StringComparison.OrdinalIgnoreCase) ? tone : t));
+            tone.MainTabs[tabName] = new ChannelPosition { X = x, Y = y };
+            SaveAlertToneConfigs(tones);
         }
 
         private List<AlertToneConfig> MigrateLegacyAlertTones()

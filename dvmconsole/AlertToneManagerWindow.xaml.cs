@@ -20,6 +20,8 @@ using System.IO;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Input;
 
 using Microsoft.Win32;
 
@@ -34,7 +36,8 @@ namespace dvmconsole
         {
             private string displayName;
             private string filePath;
-            private string tabName;
+            public List<string> MainTabs { get; set; } = new();
+            public List<string> BoardTabs { get; set; } = new();
             public string Id { get; set; } = Guid.NewGuid().ToString("N");
 
             public string DisplayName
@@ -63,17 +66,17 @@ namespace dvmconsole
                 }
             }
 
-            public string TabName
-            {
-                get => tabName;
-                set
-                {
-                    if (tabName == value)
-                        return;
+            public string MainSummary => MainTabs.Count == 0 ? "None" : string.Join(", ", MainTabs);
+            public string BoardSummary => BoardTabs.Count == 0 ? "None" : string.Join(", ", BoardTabs);
 
-                    tabName = value;
-                    PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(TabName)));
-                }
+            public void SetTabs(bool board, IEnumerable<string> tabs)
+            {
+                List<string> names = tabs.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+                if (board)
+                    BoardTabs = names;
+                else
+                    MainTabs = names;
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(board ? nameof(BoardSummary) : nameof(MainSummary)));
             }
 
             public event PropertyChangedEventHandler PropertyChanged;
@@ -226,6 +229,7 @@ namespace dvmconsole
         public ObservableCollection<AlertToneManagerItem> AlertTones { get; }
         public ObservableCollection<AlertToneScheduleManagerItem> Schedules { get; }
         public List<string> AvailableTabs { get; }
+        private readonly List<string> boardTabs = new() { "Alerts", "Recordings", "IMBE" };
         public List<AlertToneTargetItem> TargetResources { get; }
         public List<string> ScheduleModes { get; } = new List<string> { "Once", "Recurring" };
         private readonly Action<IReadOnlyList<AlertToneManagerItem>, IReadOnlyList<AlertToneScheduleManagerItem>> saveCallback;
@@ -256,8 +260,11 @@ namespace dvmconsole
                     Id = string.IsNullOrWhiteSpace(item.Id) ? Guid.NewGuid().ToString("N") : item.Id,
                     DisplayName = item.DisplayName,
                     FilePath = item.FilePath,
-                    TabName = string.IsNullOrWhiteSpace(item.TabName) ? AvailableTabs[0] : item.TabName
+                    MainTabs = item.MainTabs.ToList(),
+                    BoardTabs = item.BoardTabs.ToList()
                 }));
+
+            boardTabs.AddRange(AlertTones.SelectMany(item => item.BoardTabs).Except(boardTabs, StringComparer.OrdinalIgnoreCase).ToList());
 
             TargetResources = (targetResources ?? Enumerable.Empty<AlertToneTargetItem>())
                 .Where(target => target != null && !string.IsNullOrWhiteSpace(target.Key))
@@ -279,6 +286,99 @@ namespace dvmconsole
                 schedule.PropertyChanged += AlertToneItem_PropertyChanged;
 
             DataContext = this;
+        }
+
+        private void Tabs_DropDownOpened(object sender, EventArgs e)
+        {
+            if (sender is not ComboBox selector || selector.DataContext is not AlertToneManagerItem item)
+                return;
+
+            bool board = (string)selector.Tag == "Board";
+            List<string> selected = board ? item.BoardTabs : item.MainTabs;
+            // Include previous codeplug tabs so existing placements can be removed explicitly.
+            foreach (string name in (board ? boardTabs : AvailableTabs).Union(selected, StringComparer.OrdinalIgnoreCase))
+            {
+                var option = new CheckBox
+                {
+                    Content = new TextBlock { Text = name },
+                    Padding = new Thickness(8, 6, 12, 6),
+                    IsChecked = selected.Contains(name, StringComparer.OrdinalIgnoreCase)
+                };
+                option.Click += (_, _) =>
+                {
+                    var current = board ? item.BoardTabs : item.MainTabs;
+                    item.SetTabs(board, option.IsChecked == true ? current.Append(name) :
+                        current.Where(tab => !string.Equals(tab, name, StringComparison.OrdinalIgnoreCase)));
+                };
+                selector.Items.Add(new ComboBoxItem
+                {
+                    Content = option,
+                    HorizontalContentAlignment = HorizontalAlignment.Stretch,
+                    Padding = new Thickness(8, 0, 0, 0)
+                });
+            }
+        }
+
+        private void Tabs_DropDownClosed(object sender, EventArgs e)
+        {
+            // Keep only the summary when closed. Rebuild choices for the current row on open.
+            var selector = (ComboBox)sender;
+            selector.SelectedIndex = 0;
+            while (selector.Items.Count > 1)
+                selector.Items.RemoveAt(selector.Items.Count - 1);
+        }
+
+        private void AddBoardTab_Click(object sender, RoutedEventArgs e)
+        {
+            string name = NewTabName.Text.Trim();
+            if (AlertToneGrid.SelectedItem is not AlertToneManagerItem item || name.Length == 0)
+            {
+                ShowError("Select a tone and enter a toneboard tab name.");
+                return;
+            }
+
+            string existing = boardTabs.FirstOrDefault(tab => string.Equals(name, tab, StringComparison.OrdinalIgnoreCase));
+            if (existing == null)
+                boardTabs.Add(name);
+            item.SetTabs(true, item.BoardTabs.Append(existing ?? name));
+            NewTabName.Clear();
+        }
+
+        private void FillTabs_RightClick(object sender, MouseButtonEventArgs e)
+        {
+            if (sender is not ComboBox selector || selector.DataContext is not AlertToneManagerItem item)
+                return;
+
+            bool board = (string)selector.Tag == "Board";
+            var menu = new ContextMenu { PlacementTarget = selector, Placement = PlacementMode.MousePoint };
+            foreach (bool up in new[] { true, false })
+            {
+                var option = new MenuItem { Header = up ? "Fill Up" : "Fill Down" };
+                option.Click += (_, _) => FillTabs(item, board, up);
+                menu.Items.Add(option);
+            }
+            menu.IsOpen = true;
+            e.Handled = true;
+        }
+
+        private void FillTabs(AlertToneManagerItem source, bool board, bool up)
+        {
+            int index = AlertToneGrid.Items.IndexOf(source);
+            if (index < 0)
+                return;
+
+            // The grid may be sorted differently from the underlying collection.
+            int step = up ? -1 : 1;
+            for (int i = index + step; i >= 0 && i < AlertToneGrid.Items.Count; i += step)
+                if (AlertToneGrid.Items[i] is AlertToneManagerItem row)
+                    row.SetTabs(board, board ? source.BoardTabs : source.MainTabs);
+        }
+
+        private void ShowError(string message)
+        {
+            StatusTextBlock.Foreground = System.Windows.Media.Brushes.IndianRed;
+            StatusTextBlock.Text = message;
+            StatusTextBlock.Visibility = Visibility.Visible;
         }
 
         /// <summary>WAV alert tones and raw P25 tone captures (.imbe), together and separately.</summary>
@@ -317,7 +417,7 @@ namespace dvmconsole
                     Id = Guid.NewGuid().ToString("N"),
                     DisplayName = Path.GetFileNameWithoutExtension(alertFilePath),
                     FilePath = alertFilePath,
-                    TabName = AvailableTabs[0]
+                    MainTabs = new List<string> { AvailableTabs[0] }
                 };
 
                 AlertTones.Add(item);
@@ -437,9 +537,17 @@ namespace dvmconsole
             HideStatus();
             if (!CommitGridEdits())
             {
-                StatusTextBlock.Foreground = System.Windows.Media.Brushes.IndianRed;
-                StatusTextBlock.Text = "Changes not saved. Correct the highlighted field; Next Run must be yyyy-MM-dd HH:mm (24-hour time).";
-                StatusTextBlock.Visibility = Visibility.Visible;
+                ShowError("Changes not saved. Correct the highlighted field; Next Run must be yyyy-MM-dd HH:mm (24-hour time).");
+                return;
+            }
+
+            AlertToneManagerItem missing = AlertTones.FirstOrDefault(item => item.MainTabs.Count == 0 && item.BoardTabs.Count == 0);
+            if (missing != null)
+            {
+                TonesTab.IsSelected = true;
+                AlertToneGrid.SelectedItem = missing;
+                AlertToneGrid.ScrollIntoView(missing);
+                ShowError("Changes not saved. Choose at least one main or toneboard tab for the selected tone.");
                 return;
             }
 
@@ -452,7 +560,8 @@ namespace dvmconsole
                         ? Path.GetFileNameWithoutExtension(item.FilePath)
                         : item.DisplayName.Trim(),
                     FilePath = item.FilePath.Trim(),
-                    TabName = string.IsNullOrWhiteSpace(item.TabName) ? AvailableTabs[0] : item.TabName
+                    MainTabs = item.MainTabs.ToList(),
+                    BoardTabs = item.BoardTabs.ToList()
                 })
                 .ToList();
 
