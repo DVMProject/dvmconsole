@@ -177,8 +177,11 @@ namespace dvmconsole
                     break;
                 case ConsoleGpioInputAction.CancelTones:
                     lock (toneTransmitSync)
+                    {
                         foreach (CancellationTokenSource cancel in activeToneTransmitCancels.Values.ToArray())
                             cancel.Cancel();
+                        CancelAllPendingAlertToneSendsLocked();
+                    }
                     break;
                 case ConsoleGpioInputAction.SendPage:
                     SendPages(ResolveConsoleGpioSystems(assignment), assignment.DestinationRid);

@@ -27,6 +27,8 @@ namespace dvmconsole.Controls
     {
         public static readonly DependencyProperty AlertFileNameProperty =
             DependencyProperty.Register("AlertFileName", typeof(string), typeof(AlertTone), new PropertyMetadata(string.Empty));
+        public static readonly DependencyProperty IsP25CaptureProperty =
+            DependencyProperty.Register("IsP25Capture", typeof(bool), typeof(AlertTone), new PropertyMetadata(false));
 
         /*
         ** Properties
@@ -39,6 +41,15 @@ namespace dvmconsole.Controls
         {
             get => (string)GetValue(AlertFileNameProperty);
             set => SetValue(AlertFileNameProperty, value);
+        }
+
+        /// <summary>
+        /// Whether the tone is a raw P25 capture (.imbe); the widget is then blue with a square-wave mark.
+        /// </summary>
+        public bool IsP25Capture
+        {
+            get => (bool)GetValue(IsP25CaptureProperty);
+            private set => SetValue(IsP25CaptureProperty, value);
         }
 
         /// <summary>
@@ -72,6 +83,7 @@ namespace dvmconsole.Controls
             InitializeComponent();
             AlertToneId = alertToneId;
             AlertFilePath = alertFilePath;
+            IsP25Capture = P25CapturedTone.IsCaptureFile(alertFilePath);
             AlertFileName = string.IsNullOrWhiteSpace(displayName)
                 ? System.IO.Path.GetFileNameWithoutExtension(alertFilePath)
                 : displayName;
