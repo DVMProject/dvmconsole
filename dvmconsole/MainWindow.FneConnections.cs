@@ -44,9 +44,7 @@ namespace dvmconsole
             public bool SuppressNextDisconnectChime { get; set; }
             public CancellationTokenSource AliasSyncCancellation { get; set; }
             public string AliasStatus { get; set; } = string.Empty;
-            public int LastHealthPingsSent { get; set; }
-            public int LastHealthPingsAcked { get; set; }
-            public DateTime LastHealthProgressUtc { get; set; } = DateTime.UtcNow;
+            public FneConnectionHealth Health { get; } = new FneConnectionHealth();
             public SemaphoreSlim Sync { get; } = new SemaphoreSlim(1, 1);
             public CancellationTokenSource Lifetime { get; } = new CancellationTokenSource();
             public long OperationVersion { get; set; }
@@ -55,12 +53,10 @@ namespace dvmconsole
         }
 
         private static readonly TimeSpan FNE_HEALTH_CHECK_INTERVAL = TimeSpan.FromSeconds(30);
-        private static readonly TimeSpan FNE_HEALTH_NO_PROGRESS_TIMEOUT = TimeSpan.FromMinutes(2);
-        private const int FNE_HEALTH_MISSED_PING_GRACE = 3;
 
         private readonly Dictionary<string, FneConnectionEntry> fneConnectionEntries = new(StringComparer.OrdinalIgnoreCase);
         private FneConnectionManagerWindow fneConnectionManagerWindow;
-        private DateTime nextFneHealthCheckUtc = DateTime.MinValue;
+        private long nextFneHealthCheckMs;
         private Task fneConnectionResetTask;
 
         private enum FneConnectionOperation
@@ -125,10 +121,7 @@ namespace dvmconsole
                     return;
 
                 if (operation == FneConnectionOperation.Start && entry.Peer?.IsStarted == true && entry.IsConnected)
-                {
-                    ResetHealthMonitorBaseline(entry);
                     return;
-                }
 
                 bool shouldPlayManualDisconnectChime = operation == FneConnectionOperation.Stop &&
                     (entry.IsConnected || entry.Peer?.IsStarted == true);
@@ -151,7 +144,7 @@ namespace dvmconsole
                     return;
 
                 CreatePeerForEntry(entry);
-                ResetHealthMonitorBaseline(entry);
+                entry.Health.Reset(Environment.TickCount64);
                 PeerSystem peer = entry.Peer;
                 // Once Start is running it must finish before reset/stop can remove this peer.
                 await Task.Run(() => peer.Start(), entry.Lifetime.Token);
@@ -285,7 +278,7 @@ namespace dvmconsole
                 }
             }
 
-            nextFneHealthCheckUtc = DateTime.MinValue;
+            nextFneHealthCheckMs = 0;
             RefreshCommandControlsForConnectionState();
             NotifyConnectionWindowReset();
             if (errors.Count != 0)
@@ -333,7 +326,7 @@ namespace dvmconsole
                     entry.IsConnected = true;
                     if (!wasConnected)
                         AddFneEventHistoryEntry(entry, connected: true);
-                    ResetHealthMonitorBaseline(entry);
+                    entry.Health.Reset(Environment.TickCount64, peer.peer.PingsAcked);
                     UpdateSystemStatusBox(entry);
                     UpdateChannelConnectionVisuals(entry.SystemName);
                     RefreshCommandControlsForConnectionState();
@@ -414,6 +407,8 @@ namespace dvmconsole
             CancelFneAliasSync(entry);
             bool wasConnected = entry.IsConnected;
             entry.IsConnected = false;
+            if (wasConnected)
+                entry.Health.Reset(Environment.TickCount64);
             if (recordEvent && wasConnected)
                 AddFneEventHistoryEntry(entry, connected: false);
 
@@ -582,24 +577,6 @@ namespace dvmconsole
                 disconnected ? $"{systemName} FNE disconnected. Transmit disabled." : null);
         }
 
-        private void ResetHealthMonitorBaseline(FneConnectionEntry entry)
-        {
-            if (entry?.Peer?.peer == null)
-            {
-                if (entry != null)
-                {
-                    entry.LastHealthPingsSent = 0;
-                    entry.LastHealthPingsAcked = 0;
-                    entry.LastHealthProgressUtc = DateTime.UtcNow;
-                }
-                return;
-            }
-
-            entry.LastHealthPingsSent = entry.Peer.peer.PingsSent;
-            entry.LastHealthPingsAcked = entry.Peer.peer.PingsAcked;
-            entry.LastHealthProgressUtc = DateTime.UtcNow;
-        }
-
         private void CheckFneConnectionHealth(bool force = false)
         {
             if (!Dispatcher.CheckAccess())
@@ -611,11 +588,11 @@ namespace dvmconsole
             if (isShuttingDown)
                 return;
 
-            DateTime now = DateTime.UtcNow;
-            if (!force && now < nextFneHealthCheckUtc)
+            long now = Environment.TickCount64;
+            if (!force && now < nextFneHealthCheckMs)
                 return;
 
-            nextFneHealthCheckUtc = now.Add(FNE_HEALTH_CHECK_INTERVAL);
+            nextFneHealthCheckMs = now + (long)FNE_HEALTH_CHECK_INTERVAL.TotalMilliseconds;
 
             List<(FneConnectionEntry Entry, long Version)> systemsToRestart = new List<(FneConnectionEntry, long)>();
             lock (fneConnectionEntries)
@@ -634,7 +611,7 @@ namespace dvmconsole
                 Dispatcher.BeginInvoke(new Action(() =>
                 {
                     if (!IsCurrentFneConnectionOperation(entry, version) ||
-                        !ShouldRestartUnhealthyFneConnection(entry, DateTime.UtcNow, out string currentReason))
+                        !ShouldRestartUnhealthyFneConnection(entry, Environment.TickCount64, out string currentReason))
                         return;
                     Log.WriteWarning($"FNE health check restarting '{entry.SystemName}': {currentReason}");
                     _ = RunFneConnectionOperationAsync(entry, FneConnectionOperation.Restart, showError: false);
@@ -642,47 +619,15 @@ namespace dvmconsole
             }
         }
 
-        private bool ShouldRestartUnhealthyFneConnection(FneConnectionEntry entry, DateTime now, out string reason)
+        private bool ShouldRestartUnhealthyFneConnection(FneConnectionEntry entry, long now, out string reason)
         {
             reason = string.Empty;
             if (!IsCurrentFneConnectionEntry(entry) || entry.IsBusy || !entry.DesiredStarted)
                 return false;
 
-            if (entry.Peer == null || entry.Peer.peer == null || !entry.Peer.IsStarted)
-            {
-                reason = "peer is not started";
-                return true;
-            }
-
-            if (!entry.IsConnected)
-            {
-                reason = "peer is not connected";
-                return true;
-            }
-
-            int pingsSent = entry.Peer.peer.PingsSent;
-            int pingsAcked = entry.Peer.peer.PingsAcked;
-
-            if (pingsSent != entry.LastHealthPingsSent || pingsAcked != entry.LastHealthPingsAcked)
-            {
-                entry.LastHealthPingsSent = pingsSent;
-                entry.LastHealthPingsAcked = pingsAcked;
-                entry.LastHealthProgressUtc = now;
-            }
-
-            if (pingsSent > pingsAcked + FNE_HEALTH_MISSED_PING_GRACE)
-            {
-                reason = $"missed ping threshold exceeded (sent={pingsSent}, acked={pingsAcked})";
-                return true;
-            }
-
-            if (now - entry.LastHealthProgressUtc > FNE_HEALTH_NO_PROGRESS_TIMEOUT)
-            {
-                reason = $"no ping progress for {(now - entry.LastHealthProgressUtc).TotalSeconds:F0} seconds";
-                return true;
-            }
-
-            return false;
+            FnePeer peer = entry.Peer?.peer;
+            return entry.Health.ShouldRestart(now, peer != null && entry.Peer.IsStarted, entry.IsConnected,
+                peer?.PingsSent ?? 0, peer?.PingsAcked ?? 0, out reason);
         }
 
         private void RefreshCommandControlsForConnectionState()
