@@ -87,8 +87,10 @@ namespace dvmconsole
                 throw new InvalidDataException("The EKC container has no encrypted key data.");
             var encrypted = new EncryptedData();
             encrypted.LoadXml(element);
+            byte[] payload = encrypted.CipherData.CipherValue;
+            const int blockBytes = 16;
             if (encrypted.EncryptionMethod?.KeyAlgorithm != EncryptedXml.XmlEncAES256Url ||
-                encrypted.CipherData.CipherValue == null || encrypted.CipherData.CipherValue.Length < 32)
+                payload == null || payload.Length < 2 * blockBytes || payload.Length % blockBytes != 0)
                 throw new InvalidDataException("Unsupported EKC encryption.");
 
             byte[] derived = Rfc2898DeriveBytes.Pbkdf2(password, salt, iterations, HashAlgorithmName.SHA512, 32);
@@ -97,11 +99,12 @@ namespace dvmconsole
             {
                 using var aes = Aes.Create();
                 aes.Key = derived;
-                aes.Mode = CipherMode.CBC;
                 XmlDocument inner;
                 try
                 {
-                    plaintext = new EncryptedXml().DecryptData(encrypted, aes);
+                    // KFDEKC XML Encryption prefixes the IV and uses random padding with a final count byte.
+                    // Avoid EncryptedXml.DecryptData: its entry guard can terminate the x86 runtime.
+                    plaintext = aes.DecryptCbc(payload.AsSpan(blockBytes), payload.AsSpan(0, blockBytes), PaddingMode.ISO10126);
                     inner = ReadXml(plaintext);
                     if (inner.DocumentElement?.Name != "InnerContainer")
                         throw new CryptographicException();

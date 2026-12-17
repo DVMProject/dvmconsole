@@ -344,6 +344,8 @@ namespace dvmconsole
             DisableControls();
 
             settingsManager.LoadSettings();
+            if (settingsManager.ProfileWarning != null)
+                MessageBox.Show(settingsManager.ProfileWarning, "Console Settings", MessageBoxButton.OK, MessageBoxImage.Warning);
             tarManager = new TarManager(settingsManager);
             InitializeKeyboardShortcuts();
             callHistoryWindow = new CallHistoryWindow(settingsManager, CallHistoryWindow.MAX_CALL_HISTORY, eventHistoryMode: true);
@@ -1126,13 +1128,15 @@ namespace dvmconsole
 
         private async Task ReloadResourcesCoreAsync(Action<List<string>, List<string>> rebuild)
         {
-            // Publish the tracked reload before selection callbacks can reenter it.
-            await Task.Yield();
-            List<string> channels = CaptureActiveSelectedChannelKeys();
-            List<string> streams = CaptureActiveWebStreamNames();
-            IsEnabled = false;
+            bool completed = false;
             try
             {
+                settingsManager.BeginResourceReload();
+                // Publish the tracked reload before selection callbacks can reenter it.
+                await Task.Yield();
+                List<string> channels = CaptureActiveSelectedChannelKeys();
+                List<string> streams = CaptureActiveWebStreamNames();
+                IsEnabled = false;
                 await StopResourceActivityAsync();
                 await ResetFneConnectionsAsync();
                 ClearResourceWidgets();
@@ -1140,10 +1144,12 @@ namespace dvmconsole
                 {
                     tarManager.ResumeRecording();
                     rebuild(channels, streams);
+                    completed = !isShuttingDown;
                 }
             }
             catch (Exception ex)
             {
+                Log.Startup("Resource reload failed", ex);
                 Log.StackTrace(ex, false);
                 ClearRuntimeSelectedResourcesForWidgetRebuild();
                 try { await ResetFneConnectionsAsync(); }
@@ -1156,6 +1162,7 @@ namespace dvmconsole
             }
             finally
             {
+                settingsManager.EndResourceReload(completed);
                 isReloadingResources = false;
                 IsEnabled = !isShuttingDown;
                 Cursor = Cursors.Arrow;
@@ -1245,6 +1252,7 @@ namespace dvmconsole
 
         private void LoadCodeplugCore(string filePath)
         {
+            Log.Startup("Loading codeplug");
             ClearNxdnKeys();
             ClearLocalKeys();
             DisableControls();
@@ -1354,7 +1362,9 @@ namespace dvmconsole
                     MessageBox.Show(messageBoxString, "Error", MessageBoxButton.OK, MessageBoxImage.Error);
                 }
 
+                Log.Startup("Loading configured keys");
                 LoadConfiguredEkcKeys();
+                Log.Startup("Building resource widgets");
 
                 // generate widgets and enable controls
                 GenerateChannelWidgetsCore(new List<string>(), new List<string>());
@@ -1365,6 +1375,12 @@ namespace dvmconsole
                 patchGroupsWindow.RefreshMemberStatusIcons();
                 EnableControls();
                 MainWindow_SizeChanged(this, null);
+                if (!isShuttingDown)
+                {
+                    settingsManager.LastCodeplugPath = filePath;
+                    settingsManager.SaveSettings();
+                    Log.Startup("Codeplug loaded");
+                }
             }
             catch
             {
@@ -5012,11 +5028,7 @@ namespace dvmconsole
                 await LoadCodeplug(openFileDialog.FileName);
 
                 if (Codeplug != null && !isShuttingDown)
-                {
-                    settingsManager.LastCodeplugPath = openFileDialog.FileName;
                     noSaveSettingsOnClose = false;
-                    settingsManager.SaveSettings();
-                }
             }
         }
 

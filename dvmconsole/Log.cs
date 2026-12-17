@@ -40,6 +40,7 @@ namespace dvmconsole
         public static bool DisplayToConsole = false;
         private static TextWriter tw;
         private static readonly object writerSync = new object();
+        private static readonly object startupSync = new object();
         private static readonly object consoleSync = new object();
         private const string LOG_TIME_FORMAT = "MM/dd/yyyy HH:mm:ss";
         private static readonly object recentLinesSync = new object();
@@ -69,6 +70,28 @@ namespace dvmconsole
         /*
         ** Methods
         */
+
+        /// <summary>Persist startup stages even if tracing is disabled or the runtime terminates abruptly.</summary>
+        internal static void Startup(string stage, Exception error = null)
+        {
+            // Never persist exception messages, file contents or user-supplied paths here.
+            string message = error == null ? stage : $"{stage}: {error.GetType().Name}";
+            lock (startupSync)
+            {
+                try
+                {
+                    string directory = SettingsManager.UserAppDataPath;
+                    Directory.CreateDirectory(directory);
+                    string path = Path.Combine(directory, "startup.log");
+                    if (File.Exists(path) && new FileInfo(path).Length >= 128 * 1024)
+                        File.Move(path, path + ".1", true);
+                    File.AppendAllText(path, $"{DateTimeOffset.Now:O} [{Environment.ProcessId}] {message}{Environment.NewLine}");
+                }
+                catch (Exception ex) { ReportLoggingFailure(ex); }
+            }
+            if (error != null)
+                WriteWarning(message);
+        }
 
         /// <summary>
         /// Sets up the trace logging.

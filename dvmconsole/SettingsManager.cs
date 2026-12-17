@@ -61,12 +61,18 @@ namespace dvmconsole
         public static readonly string RootAppDataPath = "DVMProject" + Path.DirectorySeparatorChar + "dvmconsole";
         public static string UserAppDataPath = UserAppData + Path.DirectorySeparatorChar + RootAppDataPath;
 
-        private static string SettingsFilePath = UserAppDataPath + Path.DirectorySeparatorChar + "UserSettings.json";
+        private static string SettingsFilePath => Path.Combine(UserAppDataPath, "UserSettings.json");
+        private static string BackupFilePath => SettingsFilePath + ".lastgood";
         private const string SETTINGS_TRANSFER_FORMAT = "dvmconsole-settings-transfer";
 
         private static SettingsManager _instance = null;
         private readonly object persistenceSync = new object();
         private bool resetPending;
+        private bool savesBlocked = true;
+        private bool preserveUnreadableProfile;
+        private SettingsManager beforeReload;
+        private bool saveDeferred;
+        internal string ProfileWarning { get; private set; }
 
         /*
         ** Properties
@@ -717,149 +723,155 @@ namespace dvmconsole
         /// </summary>
         public bool LoadSettings()
         {
-            // was the user profile path being overridden?
-            if (App.USER_PROFILE_PATH_OVERRIDE != string.Empty)
-            {
-                UserAppDataPath = App.USER_PROFILE_PATH_OVERRIDE;
-                SettingsFilePath = UserAppDataPath + Path.DirectorySeparatorChar + "UserSettings.json";
-            }
-            else
-            {
-                if (!Directory.Exists(UserAppDataPath))
-                    Directory.CreateDirectory(UserAppDataPath);
-            }
+            UserAppDataPath = string.IsNullOrEmpty(App.USER_PROFILE_PATH_OVERRIDE)
+                ? Path.Combine(UserAppData, RootAppDataPath)
+                : App.USER_PROFILE_PATH_OVERRIDE;
+            savesBlocked = true;
+            preserveUnreadableProfile = false;
+            ProfileWarning = null;
 
-            if (!File.Exists(SettingsFilePath))
+            Log.Startup($"Console {typeof(SettingsManager).Assembly.GetName().Version} ({IntPtr.Size * 8}-bit), .NET {Environment.Version}: loading profile");
+            SettingsManager candidate = ReadProfile(SettingsFilePath, out bool missing, out bool inaccessible);
+            if (inaccessible)
+            {
+                ProfileWarning = "Console cannot access UserSettings.json. Automatic saves are disabled. Check for a file lock or permission problem, then restart Console.";
                 return false;
-
-            try
+            }
+            if (candidate == null)
             {
-                string json = File.ReadAllText(SettingsFilePath);
-                SettingsManager loadedSettings = JsonConvert.DeserializeObject<SettingsManager>(json,
-                    new JsonSerializerSettings { ObjectCreationHandling = ObjectCreationHandling.Replace });
-                _instance = this;
-
-                if (loadedSettings != null)
+                candidate = ReadProfile(BackupFilePath, out bool backupMissing, out _);
+                if (candidate == null)
                 {
-                    ShowSystemStatus = loadedSettings.ShowSystemStatus;
-                    ShowChannels = loadedSettings.ShowChannels;
-                    ShowAlertTones = loadedSettings.ShowAlertTones;
-                    ConsoleGpio = ConsoleGpioSettings.Normalize(loadedSettings.ConsoleGpio);
-                    LastCodeplugPath = loadedSettings.LastCodeplugPath;
-                    ChannelPositions = loadedSettings.ChannelPositions ?? new Dictionary<string, ChannelPosition>();
-                    SystemStatusPositions = loadedSettings.SystemStatusPositions ?? new Dictionary<string, ChannelPosition>();
-                    AlertToneFilePaths = loadedSettings.AlertToneFilePaths ?? new List<string>();
-                    AlertTonePositions = loadedSettings.AlertTonePositions ?? new Dictionary<string, ChannelPosition>();
-                    WebStreamPositions = loadedSettings.WebStreamPositions ?? new Dictionary<string, ChannelPosition>();
-                    AlertToneTabs = loadedSettings.AlertToneTabs ?? new Dictionary<string, string>();
-                    AlertTones = loadedSettings.AlertTones ?? new List<AlertToneConfig>();
-                    AlertToneSchedules = NormalizeAlertToneScheduleConfigs(loadedSettings.AlertToneSchedules);
-                    TonePresets = NormalizeTonePresetConfigs(loadedSettings.TonePresets);
-                    DtmfPresets = NormalizeDtmfPresetConfigs(loadedSettings.DtmfPresets);
-                    ChannelOutputDevices = loadedSettings.ChannelOutputDevices ?? new Dictionary<string, int>();
-                    ChannelOutputDeviceKeys = loadedSettings.ChannelOutputDeviceKeys ?? new Dictionary<string, string>();
-                    AudioInputDevice = NormalizeAudioDeviceIndex(loadedSettings.AudioInputDevice);
-                    AudioInputDeviceKey = NormalizeAudioDeviceKey(loadedSettings.AudioInputDeviceKey);
-                    MasterOutputDevice = NormalizeAudioDeviceIndex(loadedSettings.MasterOutputDevice);
-                    MasterOutputDeviceKey = NormalizeAudioDeviceKey(loadedSettings.MasterOutputDeviceKey);
-                    AudioInputAgcEnabled = loadedSettings.AudioInputAgcEnabled;
-                    AudioInputGain = NormalizeAudioInputGain(loadedSettings.AudioInputGain);
-                    AudioInputEqLowGainDb = NormalizeAudioInputEqGainDb(loadedSettings.AudioInputEqLowGainDb);
-                    AudioInputEqMidGainDb = NormalizeAudioInputEqGainDb(loadedSettings.AudioInputEqMidGainDb);
-                    AudioInputEqHighGainDb = NormalizeAudioInputEqGainDb(loadedSettings.AudioInputEqHighGainDb);
-                    AudioInputPresetName = loadedSettings.AudioInputPresetName?.Trim() ?? string.Empty;
-                    AudioInputPresets = NormalizeAudioInputPresets(loadedSettings.AudioInputPresets);
-                    MuteRxAudioWhileTransmitting = loadedSettings.MuteRxAudioWhileTransmitting;
-                    MigrateLegacyAudioSettings();
-                    ChannelVolumes = loadedSettings.ChannelVolumes ?? new Dictionary<string, double>();
-                    SelectableEncryptionStates = loadedSettings.SelectableEncryptionStates ?? new Dictionary<string, bool>();
-                    WebStreamVolumes = loadedSettings.WebStreamVolumes ?? new Dictionary<string, double>();
-                    TarRecordingsRootPath = string.IsNullOrWhiteSpace(loadedSettings.TarRecordingsRootPath)
-                        ? DefaultTarRecordingsPath
-                        : loadedSettings.TarRecordingsRootPath.Trim();
-                    TarChannelConfigs = loadedSettings.TarChannelConfigs ?? new Dictionary<string, TarChannelConfig>();
-                    ToolbarClockConfigSlots = NormalizeToolbarClockConfigSlots(
-                        loadedSettings.ToolbarClockConfigSlots,
-                        loadedSettings.ToolbarClockConfigs);
-                    ToolbarClockConfigs = ToolbarClockConfigSlotsToList(ToolbarClockConfigSlots);
-                    ClockUse24HourTime = loadedSettings.ClockUse24HourTime;
-                    ClockShowSeconds = loadedSettings.ClockShowSeconds;
-                    PatchGroupMemberships = loadedSettings.PatchGroupMemberships ?? new Dictionary<string, Dictionary<string, List<PatchTalkgroupMember>>>();
-                    PatchGroupModes = loadedSettings.PatchGroupModes ?? new Dictionary<string, Dictionary<string, bool>>();
-                    PatchGroupEnabledStates = loadedSettings.PatchGroupEnabledStates ?? new Dictionary<string, Dictionary<string, bool>>();
-                    TogglePTTMode = loadedSettings.TogglePTTMode;
-                    LockWidgets = loadedSettings.LockWidgets;
-                    SnapCallHistoryToWindow = loadedSettings.SnapCallHistoryToWindow;
-                    KeepWindowOnTop = loadedSettings.KeepWindowOnTop;
-                    TalkPermitTone = loadedSettings.TalkPermitTone;
-                    RetainPatchStateOnStartup = loadedSettings.RetainPatchStateOnStartup;
-                    Maximized = loadedSettings.Maximized;
-                    DarkMode = loadedSettings.DarkMode;
-                    WindowWidth = loadedSettings.WindowWidth;
-                    if (WindowWidth == 0)
-                        WindowWidth = MainWindow.MIN_WIDTH;
-                    WindowHeight = loadedSettings.WindowHeight;
-                    if (WindowHeight == 0)
-                        WindowHeight = MainWindow.MIN_HEIGHT;
-                    CanvasWidth = loadedSettings.CanvasWidth;
-                    if (CanvasWidth == 0)
-                        CanvasWidth = MainWindow.MIN_WIDTH;
-                    CanvasHeight = loadedSettings.CanvasHeight;
-                    if (CanvasHeight == 0)
-                        CanvasHeight = MainWindow.MIN_HEIGHT;
-
-                    if (CanvasWidth < WindowWidth)
-                        CanvasWidth = WindowWidth;
-                    if (CanvasHeight < WindowHeight)
-                        CanvasHeight = WindowHeight;
-
-                    UserBackgroundImage = loadedSettings.UserBackgroundImage;
-                    HiddenResourceZones = NormalizeHiddenResourceZones(loadedSettings.HiddenResourceZones);
-
-                    SaveTraceLog = loadedSettings.SaveTraceLog;
-                    GlobalPTTShortcut = loadedSettings.GlobalPTTShortcut;
-                    FixedPttBindingsByCodeplug = NormalizeFixedPttBindings(loadedSettings.FixedPttBindingsByCodeplug);
-                    RestoreSelectedChannelsOnStartup = loadedSettings.RestoreSelectedChannelsOnStartup;
-                    SelectedChannels = loadedSettings.SelectedChannels ?? new List<string>();
-                    SelectedWebStreams = loadedSettings.SelectedWebStreams ?? new List<string>();
-                    CallHistoryWindowPlacement = NormalizeWindowPlacement(
-                        loadedSettings.CallHistoryWindowPlacement,
-                        DEFAULT_CALL_HISTORY_WINDOW_WIDTH,
-                        DEFAULT_CALL_HISTORY_WINDOW_HEIGHT);
-                    CallHistoryColumns = NormalizeCallHistoryColumns(loadedSettings.CallHistoryColumns);
-
-                    if (AlertTones == null || AlertTones.Count == 0)
-                        AlertTones = MigrateLegacyAlertTones();
-
-                    SyncLegacyAlertToneState();
-
-                    if (SaveTraceLog)
-                        Log.SetupTextWriter(Environment.CurrentDirectory, "dvmconsole.log");
-
-                    Assembly asm = Assembly.GetExecutingAssembly();
-#if DEBUG
-                    SemVersion _SEM_VERSION = new SemVersion(asm, "DEBUG_FACTORY_LABTOOL");
-#else
-                    SemVersion _SEM_VERSION = new SemVersion(asm);
-#endif
-
-                    AssemblyProductAttribute asmProd = asm.GetCustomAttributes(typeof(AssemblyProductAttribute), false)[0] as AssemblyProductAttribute;
-                    AssemblyCopyrightAttribute asmCopyright = asm.GetCustomAttributes(typeof(AssemblyCopyrightAttribute), false)[0] as AssemblyCopyrightAttribute;
-                    Log.WriteLine($"{asmProd.Product} {_SEM_VERSION.ToString()} (Built: {BuildInformation.GetTimestampText(asm)})");
-                    Log.WriteLine($"{asmCopyright.Copyright}");
-                    Log.WriteLine(">> Desktop Dispatch Console");
-
-                    return true;
+                    if (missing && backupMissing)
+                    {
+                        savesBlocked = false;
+                        Log.Startup("New profile");
+                    }
+                    else
+                    {
+                        ProfileWarning = "Console could not read your settings or a recovery copy. Automatic saves are disabled to protect your files. Import a settings export or repair the profile and restart.";
+                        preserveUnreadableProfile = !missing;
+                        Log.Startup("Profile unavailable; automatic saves disabled");
+                    }
+                    return false;
                 }
 
-                return false;
+                preserveUnreadableProfile = !missing;
+                ProfileWarning = "Console could not load UserSettings.json. The last saved recovery copy was loaded instead. Please verify your settings.";
+                Log.Startup("Recovered previous profile");
+            }
+
+            ApplySnapshot(candidate);
+            savesBlocked = false;
+            if (SaveTraceLog)
+                Log.SetupTextWriter(Environment.CurrentDirectory, "dvmconsole.log");
+
+            Assembly asm = Assembly.GetExecutingAssembly();
+#if DEBUG
+            SemVersion _SEM_VERSION = new SemVersion(asm, "DEBUG_FACTORY_LABTOOL");
+#else
+            SemVersion _SEM_VERSION = new SemVersion(asm);
+#endif
+            Log.WriteLine($"{asm.GetCustomAttribute<AssemblyProductAttribute>()?.Product} {_SEM_VERSION} (Built: {BuildInformation.GetTimestampText(asm)})");
+            Log.WriteLine($"{asm.GetCustomAttribute<AssemblyCopyrightAttribute>()?.Copyright}");
+            Log.WriteLine(">> Desktop Dispatch Console");
+            Log.Startup("Profile loaded");
+            return true;
+        }
+
+        // Normalize on a detached instance: even a late migration error must not leak partial state.
+        private static SettingsManager ReadProfile(string path, out bool missing, out bool inaccessible)
+        {
+            missing = false;
+            inaccessible = false;
+            string json;
+            try
+            {
+                json = File.ReadAllText(path);
+            }
+            catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+            {
+                missing = true;
+                return null;
             }
             catch (Exception ex)
             {
-                _instance = this;
-                Log.WriteLine($"Error loading settings: {ex.Message}");
-                Log.StackTrace(ex, false);
-                return false;
+                inaccessible = true;
+                Log.Startup(path == SettingsFilePath ? "Profile read failed" : "Recovery copy read failed", ex);
+                return null;
+            }
+
+            try
+            {
+                using var reader = new JsonTextReader(new StringReader(json)) { DateParseHandling = DateParseHandling.None };
+                JObject document = JObject.Load(reader);
+                if (reader.Read() || !document.Properties().Any(p => SnapshotProperties.Any(property =>
+                    property.Name.Equals(p.Name, StringComparison.OrdinalIgnoreCase))))
+                    throw new InvalidDataException("Invalid Console profile.");
+
+                var candidate = new SettingsManager(false);
+                using var source = document.CreateReader();
+                JsonSerializer.Create(new JsonSerializerSettings { ObjectCreationHandling = ObjectCreationHandling.Replace })
+                    .Populate(source, candidate);
+                candidate.ConsoleGpio = ConsoleGpioSettings.Normalize(candidate.ConsoleGpio);
+                candidate.NormalizeImportedSettings();
+                if (candidate.WindowWidth == 0)
+                    candidate.WindowWidth = MainWindow.MIN_WIDTH;
+                if (candidate.WindowHeight == 0)
+                    candidate.WindowHeight = MainWindow.MIN_HEIGHT;
+                candidate.CanvasWidth = Math.Max(candidate.CanvasWidth, candidate.WindowWidth);
+                candidate.CanvasHeight = Math.Max(candidate.CanvasHeight, candidate.WindowHeight);
+                return candidate;
+            }
+            catch (Exception ex)
+            {
+                Log.Startup(path == SettingsFilePath ? "Profile load failed" : "Recovery copy load failed", ex);
+            }
+            return null;
+        }
+
+        private static readonly PropertyInfo[] SnapshotProperties = typeof(SettingsManager)
+            .GetProperties(BindingFlags.Instance | BindingFlags.Public)
+            .Where(property => property.CanRead && property.CanWrite).ToArray();
+
+        private void ApplySnapshot(SettingsManager snapshot)
+        {
+            foreach (PropertyInfo property in SnapshotProperties)
+                property.SetValue(this, property.GetValue(snapshot));
+        }
+
+        private SettingsManager CreateSnapshot()
+        {
+            var snapshot = new SettingsManager(false);
+            JsonConvert.PopulateObject(JsonConvert.SerializeObject(this), snapshot,
+                new JsonSerializerSettings { ObjectCreationHandling = ObjectCreationHandling.Replace });
+            return snapshot;
+        }
+
+        /// <summary>Defer automatic writes until all codeplug resources have been built successfully.</summary>
+        internal void BeginResourceReload()
+        {
+            lock (persistenceSync)
+            {
+                if (beforeReload != null)
+                    throw new InvalidOperationException("Resources are already being loaded.");
+                beforeReload = CreateSnapshot();
+                saveDeferred = false;
+            }
+        }
+
+        internal void EndResourceReload(bool success)
+        {
+            lock (persistenceSync)
+            {
+                if (beforeReload == null)
+                    return;
+                if (!success)
+                    ApplySnapshot(beforeReload);
+                beforeReload = null;
+                if (success && saveDeferred)
+                    SaveSettings();
+                saveDeferred = false;
             }
         }
 
@@ -870,14 +882,17 @@ namespace dvmconsole
         {
             lock (persistenceSync)
             {
-                if (resetPending)
+                if (resetPending || savesBlocked)
                     return;
-                _instance = this;
+                if (beforeReload != null)
+                {
+                    saveDeferred = true;
+                    return;
+                }
                 try { WriteSettingsFile(JsonConvert.SerializeObject(this, Formatting.Indented)); }
                 catch (Exception ex)
                 {
-                    Log.WriteLine($"Error saving settings: {ex.Message}");
-                    Log.StackTrace(ex, false);
+                    Log.Startup("Profile save failed", ex);
                 }
             }
         }
@@ -886,7 +901,7 @@ namespace dvmconsole
         {
             lock (persistenceSync)
             {
-                if (resetPending)
+                if (resetPending || savesBlocked || beforeReload != null)
                     return false;
 
                 ConsoleGpioSettings previous = ConsoleGpio;
@@ -906,7 +921,7 @@ namespace dvmconsole
         }
 
         /// <summary>Replace the profile only after a complete new snapshot has been written.</summary>
-        private static void WriteSettingsFile(string json)
+        private void WriteSettingsFile(string json)
         {
             string directory = Path.GetDirectoryName(Path.GetFullPath(SettingsFilePath));
             Directory.CreateDirectory(directory);
@@ -915,9 +930,16 @@ namespace dvmconsole
             {
                 File.WriteAllText(temporaryPath, json);
                 if (File.Exists(SettingsFilePath))
-                    File.Replace(temporaryPath, SettingsFilePath, null);
+                {
+                    // Never rotate a damaged profile over the copy we just recovered from.
+                    string previous = preserveUnreadableProfile
+                        ? SettingsFilePath + $".unreadable-{Guid.NewGuid():N}"
+                        : BackupFilePath;
+                    File.Replace(temporaryPath, SettingsFilePath, previous);
+                }
                 else
                     File.Move(temporaryPath, SettingsFilePath);
+                preserveUnreadableProfile = false;
             }
             finally
             {
@@ -1107,11 +1129,11 @@ namespace dvmconsole
             {
                 if (resetPending)
                     throw new InvalidOperationException("Settings have been reset. Restart Console before importing settings.");
+                if (beforeReload != null)
+                    throw new InvalidOperationException("Wait for the codeplug to finish loading before importing settings.");
 
                 // Conversion and normalization operate on a detached snapshot, never on live settings.
-                SettingsManager candidate = new SettingsManager(false);
-                JsonConvert.PopulateObject(JsonConvert.SerializeObject(this), candidate,
-                    new JsonSerializerSettings { ObjectCreationHandling = ObjectCreationHandling.Replace });
+                SettingsManager candidate = CreateSnapshot();
                 Dictionary<string, HashSet<string>> patchGroups = null;
                 if (scopedTransfer && selectedCategories.Any(category => category.Id == "groups"))
                 {
@@ -1154,10 +1176,8 @@ namespace dvmconsole
 
                 candidate.NormalizeImportedSettings();
                 WriteSettingsFile(JsonConvert.SerializeObject(candidate, Formatting.Indented));
-                foreach (PropertyInfo property in typeof(SettingsManager).GetProperties(BindingFlags.Instance | BindingFlags.Public)
-                    .Where(property => property.CanRead && property.CanWrite))
-                    property.SetValue(this, property.GetValue(candidate));
-                _instance = this;
+                ApplySnapshot(candidate);
+                savesBlocked = false;
             }
             return selectedCategories.Select(c => c.DisplayName).ToList();
         }
@@ -1978,6 +1998,9 @@ namespace dvmconsole
         {
             lock (persistenceSync)
             {
+                // An intentional reset must not restore the previous profile on next startup.
+                if (File.Exists(BackupFilePath))
+                    File.Delete(BackupFilePath);
                 if (File.Exists(SettingsFilePath))
                     File.Delete(SettingsFilePath);
                 // Open editors and shutdown callbacks must not recreate the deleted profile.
