@@ -11,6 +11,11 @@ on:
         required: false
         type: boolean
         default: false
+      draft_prerelease:
+        description: 'Prepare a development prerelease draft (r*_dev only)'
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -39,14 +44,22 @@ jobs:
       run:
         shell: pwsh
     steps:
-      - name: Validate stable release request
+      - name: Validate release request
         shell: pwsh
         env:
           STABLE_RELEASE: ${{ inputs.stable_release }}
+          DRAFT_PRERELEASE: ${{ inputs.draft_prerelease }}
         run: |
+          if ($env:STABLE_RELEASE -eq 'true' -and $env:DRAFT_PRERELEASE -eq 'true') {
+            throw 'Select either a stable release draft or a development prerelease draft, not both.'
+          }
           if ($env:STABLE_RELEASE -eq 'true' -and
               ($env:GITHUB_EVENT_NAME -ne 'workflow_dispatch' -or $env:GITHUB_REF -ne 'refs/heads/main')) {
             throw 'Stable release drafts must be requested manually from main.'
+          }
+          if ($env:DRAFT_PRERELEASE -eq 'true' -and
+              ($env:GITHUB_EVENT_NAME -ne 'workflow_dispatch' -or $env:GITHUB_REF_TYPE -ne 'branch' -or $env:GITHUB_REF_NAME -cnotmatch '^r.*_dev$')) {
+            throw 'Prerelease drafts must be requested manually from a development branch.'
           }
 
       - name: Check out Console and pinned submodules
@@ -89,7 +102,7 @@ jobs:
           retention-days: 30
 
   release:
-    name: ${{ inputs.stable_release && 'Prepare stable release draft' || 'Publish dev prerelease' }}
+    name: ${{ inputs.stable_release && 'Prepare stable release draft' || inputs.draft_prerelease && 'Prepare dev prerelease draft' || 'Publish dev prerelease' }}
     needs: package
     if: >-
       github.event_name == 'workflow_dispatch' &&
@@ -106,11 +119,12 @@ jobs:
           pattern: DVMConsole-win-*
           path: packages
 
-      - name: Prepare release and publish dev builds
+      - name: Prepare release and upload packages
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
           STABLE_RELEASE: ${{ inputs.stable_release }}
+          DRAFT_PRERELEASE: ${{ inputs.draft_prerelease }}
         run: |
           $ErrorActionPreference = 'Stop'
           $stable = $env:STABLE_RELEASE -eq 'true'
@@ -175,5 +189,15 @@ jobs:
           # Keep incomplete uploads private, and never replace an older build's assets.
           gh release create $tag @assets --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --title $title --notes-file release-notes.md --draft --prerelease --latest=false
           if ($LASTEXITCODE -ne 0) { throw 'Prerelease upload failed; any partial draft remains unpublished.' }
+          if ($env:DRAFT_PRERELEASE -eq 'true') {
+            @(
+              "## $title draft ready"
+              ''
+              "Open [Releases]($env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY/releases), edit the draft, and review both ZIPs and the release notes."
+              'Keep **Set as a pre-release** checked, then publish when ready.'
+              'This workflow has not published the prerelease or changed the current Latest release.'
+            ) | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Encoding utf8
+            return
+          }
           gh release edit $tag --repo $env:GITHUB_REPOSITORY --draft=false --prerelease --latest=false
           if ($LASTEXITCODE -ne 0) { throw 'Prerelease publication failed; check the draft release.' }
