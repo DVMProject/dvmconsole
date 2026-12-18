@@ -850,9 +850,11 @@ namespace dvmconsole
                 HorizontalAlignment = System.Windows.HorizontalAlignment.Stretch
             };
             
+            // Rebuilt tabs need a hit-testable background even before the next window resize.
             Canvas canvas = new Canvas
             {
-                VerticalAlignment = VerticalAlignment.Top,
+                Width = channelsCanvas.Width,
+                Height = channelsCanvas.Height
             };
             AttachLayoutSelectionCanvasEvents(canvas);
             
@@ -1171,6 +1173,7 @@ namespace dvmconsole
 
         private void ClearResourceWidgets()
         {
+            CancelRegionDrawing();
             DisposeResourceWidgets();
             ClearLayoutSelection();
             foreach (Canvas canvas in tabCanvases.Values)
@@ -1420,6 +1423,8 @@ namespace dvmconsole
             // Create tabs from codeplug configuration (if codeplug exists)
             if (Codeplug != null)
                 CreateTabsFromCodeplug();
+
+            RestoreRegionFrames();
 
             HashSet<string> hiddenZoneNames = Codeplug != null
                 ? GetHiddenResourceZoneSet()
@@ -4106,6 +4111,8 @@ namespace dvmconsole
         /// </summary>
         private void ResourceTabs_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
+            if (e.OriginalSource == resourceTabs)
+                CancelRegionDrawing();
             UpdateTabSelectedBackground();
         }
 
@@ -5981,9 +5988,14 @@ namespace dvmconsole
             if (!windowLoaded)
                 return;
 
-            settingsManager.LockWidgets = !settingsManager.LockWidgets;
+            settingsManager.LockWidgets = menuToggleLockWidgets.IsChecked;
             if (settingsManager.LockWidgets)
+            {
+                CancelRegionDrawing();
                 ClearLayoutSelection();
+            }
+            foreach (var frame in tabCanvases.Values.SelectMany(canvas => canvas.Children.OfType<RegionFrameView>()))
+                frame.SetLocked(settingsManager.LockWidgets);
         }
 
         /// <summary>
@@ -6028,6 +6040,8 @@ namespace dvmconsole
 
             foreach (UIElement child in activeCanvas.Children)
             {
+                if (child is RegionFrameView || child == regionDrawingLayer)
+                    continue;
                 double childLeft = Canvas.GetLeft(child) + child.RenderSize.Width;
                 if (childLeft > ActualWidth)
                     Canvas.SetLeft(child, ActualWidth - (child.RenderSize.Width + widthOffset));
@@ -6148,10 +6162,12 @@ namespace dvmconsole
             canvas.PreviewMouseLeftButtonDown -= LayoutCanvas_PreviewMouseLeftButtonDown;
             canvas.PreviewMouseMove -= LayoutCanvas_PreviewMouseMove;
             canvas.PreviewMouseLeftButtonUp -= LayoutCanvas_PreviewMouseLeftButtonUp;
+            canvas.MouseRightButtonUp -= RegionCanvas_RightButtonUp;
 
             canvas.PreviewMouseLeftButtonDown += LayoutCanvas_PreviewMouseLeftButtonDown;
             canvas.PreviewMouseMove += LayoutCanvas_PreviewMouseMove;
             canvas.PreviewMouseLeftButtonUp += LayoutCanvas_PreviewMouseLeftButtonUp;
+            canvas.MouseRightButtonUp += RegionCanvas_RightButtonUp;
         }
 
         private void LayoutCanvas_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
@@ -6253,7 +6269,7 @@ namespace dvmconsole
                         .OfType<UIElement>()
                         .Where(element => !ReferenceEquals(element, rectangle))
                         .Where(IsMovableLayoutWidget)
-                        .Where(element => selectionBounds.IntersectsWith(GetElementBounds(element)))
+                        .Where(element => selectionBounds.IntersectsWith(GetLayoutSelectionBounds(element)))
                         .ToList();
                 }
             }
@@ -6317,13 +6333,20 @@ namespace dvmconsole
             return element is ChannelBox ||
                    element is SystemStatusBox ||
                    element is AlertTone ||
+                   element is RegionFrameView ||
                    element is WebStreamChip;
         }
 
-        private static Rect GetElementBounds(UIElement element)
+        private static Rect GetLayoutSelectionBounds(UIElement element)
         {
+            // A marquee inside a frame should only pick up the frame if it crosses the label.
+            if (element is RegionFrameView frame)
+                return new Rect(frame.MoveHandle.TranslatePoint(new Point(), frame.Parent as Canvas), frame.MoveHandle.RenderSize);
+
             return new Rect(GetCanvasLeft(element), GetCanvasTop(element), element.RenderSize.Width, element.RenderSize.Height);
         }
+
+        internal static double SnapToLayoutGrid(double value) => Math.Round(value / GridSize) * GridSize;
 
         private static void GetCanvasMovementBounds(Canvas canvas, out double maxWidth, out double maxHeight)
         {
@@ -6363,6 +6386,11 @@ namespace dvmconsole
                 if (element is ChannelBox channelBox)
                 {
                     settingsManager.ChannelPositions[channelBox.ChannelSettingsKey] = new ChannelPosition { X = left, Y = top };
+                    changed = true;
+                }
+                else if (element is RegionFrameView frame)
+                {
+                    frame.CommitPosition();
                     changed = true;
                 }
                 else if (element is WebStreamChip streamChip)
@@ -6640,7 +6668,7 @@ namespace dvmconsole
                 layoutGroupDragStartPoint = startPoint;
                 foreach (UIElement selectedElement in layoutSelectedElements)
                 {
-                    if (GetCanvasForElement(selectedElement) == targetCanvas)
+                    if (targetCanvas.Children.Contains(selectedElement))
                         layoutDragStartPositions[selectedElement] = new Point(GetCanvasLeft(selectedElement), GetCanvasTop(selectedElement));
                 }
             }
@@ -6665,7 +6693,7 @@ namespace dvmconsole
             isDragging = false;
             if (isLayoutGroupDrag)
             {
-                PersistWidgetPositions(layoutSelectedElements);
+                PersistWidgetPositions(layoutDragStartPositions.Keys);
                 layoutDragStartPositions.Clear();
                 isLayoutGroupDrag = false;
             }
@@ -6697,8 +6725,8 @@ namespace dvmconsole
             // Move the current marquee selection as a block when the dragged widget is selected.
             if (isLayoutGroupDrag && layoutDragStartPositions.Count > 0 && layoutDragStartPositions.ContainsKey(draggedElement))
             {
-                double deltaX = Math.Round((currentPosition.X - layoutGroupDragStartPoint.X) / GridSize) * GridSize;
-                double deltaY = Math.Round((currentPosition.Y - layoutGroupDragStartPoint.Y) / GridSize) * GridSize;
+                double deltaX = SnapToLayoutGrid(currentPosition.X - layoutGroupDragStartPoint.X);
+                double deltaY = SnapToLayoutGrid(currentPosition.Y - layoutGroupDragStartPoint.Y);
 
                 GetCanvasMovementBounds(targetCanvas, out double groupMaxWidth, out double groupMaxHeight);
 
@@ -6722,8 +6750,8 @@ namespace dvmconsole
             }
 
             // Calculate the new position with snapping to the grid
-            double newLeft = Math.Round((currentPosition.X - offsetX) / GridSize) * GridSize;
-            double newTop = Math.Round((currentPosition.Y - offsetY) / GridSize) * GridSize;
+            double newLeft = SnapToLayoutGrid(currentPosition.X - offsetX);
+            double newTop = SnapToLayoutGrid(currentPosition.Y - offsetY);
 
             GetCanvasMovementBounds(targetCanvas, out double maxWidth, out double maxHeight);
 

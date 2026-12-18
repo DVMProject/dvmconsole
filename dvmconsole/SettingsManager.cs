@@ -108,6 +108,27 @@ namespace dvmconsole
         /// 
         /// </summary>
         public Dictionary<string, ChannelPosition> ChannelPositions { get; set; } = new Dictionary<string, ChannelPosition>();
+
+        /// <summary>Visual annotations by tab name, independent of resource positions and memberships.</summary>
+        public Dictionary<string, List<RegionFrame>> RegionFrames { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
+        public sealed class RegionFrame
+        {
+            public const double MinimumWidth = 80;
+            public const double MinimumHeight = 40;
+
+            public string Label { get; set; }
+            public string Color { get; set; } = "SkyBlue";
+            public double X { get; set; }
+            public double Y { get; set; }
+            public double Width { get; set; }
+            public double Height { get; set; }
+
+            internal bool IsValid() => !string.IsNullOrWhiteSpace(Label) &&
+                X >= 0 && Y >= 0 && Width >= MinimumWidth && Height >= MinimumHeight &&
+                double.IsFinite(X + Width) && double.IsFinite(Y + Height);
+        }
+
         /// <summary>
         /// 
         /// </summary>
@@ -553,10 +574,11 @@ namespace dvmconsole
             {
                 Id = "layout",
                 DisplayName = "Console Layout",
-                Description = "Resource, system status, alert tone, web stream, tab visibility, window, canvas, and background placement.",
+                Description = "Resource positions, region frames, system status, alert tones, web streams, tab visibility, window, canvas, and background.",
                 PropertyNames = new List<string>
                 {
                     nameof(ChannelPositions),
+                    nameof(RegionFrames),
                     nameof(SystemStatusPositions),
                     nameof(AlertTonePositions),
                     nameof(WebStreamPositions),
@@ -1258,6 +1280,9 @@ namespace dvmconsole
                 case nameof(ChannelPositions):
                     scopedValue = FilterDictionaryByKeys(sourceValue as Dictionary<string, ChannelPosition>, channelSettingKeys);
                     return true;
+                case nameof(RegionFrames):
+                    scopedValue = FilterDictionaryByKeys(sourceValue as Dictionary<string, List<RegionFrame>>, zoneNames);
+                    return true;
                 case nameof(ChannelVolumes):
                     scopedValue = FilterDictionaryByKeys(sourceValue as Dictionary<string, double>, channelSettingKeys);
                     return true;
@@ -1339,6 +1364,9 @@ namespace dvmconsole
             {
                 case nameof(ChannelPositions):
                     ChannelPositions = MergeDictionaryByKeys(ChannelPositions, scopedValue as Dictionary<string, ChannelPosition>, channelSettingKeys);
+                    break;
+                case nameof(RegionFrames):
+                    RegionFrames = MergeDictionaryByKeys(RegionFrames, scopedValue as Dictionary<string, List<RegionFrame>>, zoneNames);
                     break;
                 case nameof(ChannelVolumes):
                     ChannelVolumes = MergeDictionaryByKeys(ChannelVolumes, scopedValue as Dictionary<string, double>, channelSettingKeys);
@@ -1886,6 +1914,13 @@ namespace dvmconsole
         {
             FixedPttBindingsByCodeplug = NormalizeFixedPttBindings(FixedPttBindingsByCodeplug);
             ChannelPositions ??= new Dictionary<string, ChannelPosition>();
+            var framesByTab = new Dictionary<string, List<RegionFrame>>(StringComparer.OrdinalIgnoreCase);
+            foreach (var entry in RegionFrames ?? new())
+            {
+                if (!string.IsNullOrWhiteSpace(entry.Key) && entry.Value != null)
+                    framesByTab[entry.Key.Trim()] = entry.Value.Where(frame => frame?.IsValid() == true).ToList();
+            }
+            RegionFrames = framesByTab;
             SystemStatusPositions ??= new Dictionary<string, ChannelPosition>();
             AlertToneFilePaths ??= new List<string>();
             AlertTonePositions ??= new Dictionary<string, ChannelPosition>();

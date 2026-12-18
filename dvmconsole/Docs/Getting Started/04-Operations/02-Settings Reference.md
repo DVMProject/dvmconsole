@@ -16,7 +16,7 @@ Use this to move console preferences between machines without manually copying `
 
 The transfer file is a portable JSON file. You can choose which categories to export or import, including:
 
-- console layout, widget positions, and hidden zone tabs
+- console layout, widget positions, region frames, and hidden zone tabs
 - audio routing and volumes
 - TAR configuration
 - patch and multi-select group state
@@ -178,7 +178,17 @@ Toggles the app theme. Dark mode is the default for new settings; your saved the
 
 ## Lock Widgets
 
-Prevents resource and status widgets from being moved.
+Prevents resource and status widgets from being moved and makes region frames click-through.
+
+### Region Frames
+
+Turn off **View > Lock Widgets**, right-click the tab background, and choose **Draw Region**. Drag a rectangle around the area to label, then enter a name and choose a color. Leave a little room above the cards for the label. Press **Esc** or right-click to cancel drawing.
+
+Drag the label to move only the frame. Drag the bottom-right handle to resize it. Drawing, moving, and resizing snap to the same 5-unit grid as resource cards. Right-click the label to edit or delete the frame.
+
+To move frames and cards together, left-drag from empty space across the frame labels and cards you want. Right-drag a highlighted card to move the selection as a block. The frame interior does not count toward selection, and cards inside a frame are not automatically included. Frames do not affect patching or transmission.
+
+Frames are saved by tab name in **Console Layout** and are included when transferring selected zone tabs. Tabs with the same name in different codeplugs share their frames in the same profile.
 
 ## Reset Tab Layout
 

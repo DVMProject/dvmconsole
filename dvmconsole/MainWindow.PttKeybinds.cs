@@ -97,6 +97,13 @@ namespace dvmconsole
             }
             if (!down || keyboardPttDown.ContainsKey(key))
                 return;
+            // Ignore label input until key release, including repeats after closing the dialog.
+            if (editingRegionLabel)
+            {
+                ignoredHeldPttKeys.Add(key);
+                StartKeyboardPttWatchdog();
+                return;
+            }
             int slot = key == settingsManager.GlobalPTTShortcut && key != Keys.None ? 1 :
                 fixedPttBindings.FirstOrDefault(binding => binding.Key == key)?.Slot ?? 0;
             if (slot == 0)
