@@ -349,7 +349,10 @@ namespace dvmconsole
             tarManager = new TarManager(settingsManager);
             InitializeKeyboardShortcuts();
             callHistoryWindow = new CallHistoryWindow(settingsManager, CallHistoryWindow.MAX_CALL_HISTORY, eventHistoryMode: true);
-            patchGroupsWindow = new PatchGroupsWindow(settingsManager, ResolvePatchTalkgroupState);
+            patchGroupsWindow = new PatchGroupsWindow(settingsManager, ResolvePatchTalkgroupState)
+            {
+                MemberVisibleResolver = member => IsPatchMemberVisible(member, GetHiddenResourceZoneSet())
+            };
             patchGroupsWindow.MembershipsCommitted += PatchGroupsWindow_MembershipsCommitted;
             patchGroupsWindow.GroupModesCommitted += PatchGroupsWindow_GroupModesCommitted;
             patchGroupsWindow.GroupEnabledStatesCommitted += PatchGroupsWindow_GroupEnabledStatesCommitted;
@@ -1765,6 +1768,10 @@ namespace dvmconsole
             if (defaultTab != null)
                 elementToTabMap[playbackChannelBox] = defaultTab;
 
+            // Hiding or showing a tab changes which patch members, and which one-way sources, are usable.
+            patchManager.ApplyMemberships(FilterPatchMemberships(currentPatchMemberships, patchGroupEnabledStates), patchGroupModes);
+            PublishActiveGroups(publishImmediately: false, reason: "resource tabs rebuilt");
+            patchGroupsWindow.RefreshTheme();
             UpdatePatchMemberIndicators(FilterPatchMemberships(currentPatchMemberships), patchGroupEnabledStates);
             UpdateMultiSelectIndicators(FilterMultiSelectMemberships(currentPatchMemberships));
             UpdateTarIndicators();
@@ -7358,6 +7365,8 @@ namespace dvmconsole
                     continue;
                 if (enabledStates != null && (!enabledStates.TryGetValue(kvp.Key, out bool isEnabled) || !isEnabled))
                     continue;
+                if (enabledStates != null && IsOneWaySourceUnavailable(kvp.Key, kvp.Value, hiddenZoneNames))
+                    continue;
 
                 List<SettingsManager.PatchTalkgroupMember> visibleMembers = (kvp.Value ?? new List<SettingsManager.PatchTalkgroupMember>())
                     .Where(member => IsPatchMemberVisible(member, hiddenZoneNames))
@@ -7367,6 +7376,16 @@ namespace dvmconsole
             }
 
             return filtered;
+        }
+
+        /// <summary>
+        /// Determines whether a one-way patch must stay idle because its member 1 is hidden or not in the codeplug.
+        /// Dropping only that member would make the next one the source and forward the wrong channel.
+        /// </summary>
+        private bool IsOneWaySourceUnavailable(string groupName, List<SettingsManager.PatchTalkgroupMember> members, HashSet<string> hiddenZoneNames)
+        {
+            return patchGroupModes != null && patchGroupModes.TryGetValue(groupName, out bool oneWay) && oneWay &&
+                members?.Count > 0 && !IsPatchMemberVisible(members[0], hiddenZoneNames);
         }
 
         private bool IsPatchMemberVisible(SettingsManager.PatchTalkgroupMember member, HashSet<string> hiddenZoneNames)
