@@ -7851,9 +7851,15 @@ namespace dvmconsole
         }
 
         /// <summary>
+        /// Destinations the operator was already warned about, by inbound resource and its current stream. Kept
+        /// outside the patch manager's source state, which can go stale while a warning is open. UI thread only.
+        /// </summary>
+        private readonly Dictionary<string, (uint StreamId, HashSet<string> Targets)> patchForwardWarnings = new();
+
+        /// <summary>
         /// Starts an outbound patch forward call to destination member.
         /// </summary>
-        private uint BeginPatchForward(string systemName, string tgid, uint sourceId)
+        private uint BeginPatchForward(string systemName, string tgid, uint sourceId, string inboundKey, uint inboundStreamId)
         {
             if (!TryResolvePatchEndpoint(systemName, tgid, out ChannelBox channelBox, out Codeplug.Channel cpgChannel, out Codeplug.System system, out PeerSystem fne))
             {
@@ -7886,8 +7892,13 @@ namespace dvmconsole
                 return 0;
             }
 
-            if (!ValidateTalkgroupAvailability(fne, cpgChannel, channelBox))
+            // A blocked destination is retried on every audio frame, so warn only once per inbound call.
+            if (!patchForwardWarnings.TryGetValue(inboundKey, out var warned) || warned.StreamId != inboundStreamId)
+                patchForwardWarnings[inboundKey] = warned = (inboundStreamId, new HashSet<string>());
+            string targetKey = BuildPatchTargetKey(systemName, tgid);
+            if (!ValidateTalkgroupAvailability(fne, cpgChannel, channelBox, showWarning: !warned.Targets.Contains(targetKey)))
             {
+                warned.Targets.Add(targetKey);
                 Log.WriteWarning($"Patch forward target blocked: {channelBox.ChannelName} ({systemName} TG {tgid}) is unavailable on the FNE.");
                 return 0;
             }
@@ -7931,12 +7942,12 @@ namespace dvmconsole
         /// <summary>
         /// UI-thread wrapper for patch forward call starts.
         /// </summary>
-        private uint BeginPatchForwardOnUiThread(string systemName, string tgid, uint sourceId)
+        private uint BeginPatchForwardOnUiThread(string systemName, string tgid, uint sourceId, string inboundKey, uint inboundStreamId)
         {
             if (Dispatcher.CheckAccess())
-                return BeginPatchForward(systemName, tgid, sourceId);
+                return BeginPatchForward(systemName, tgid, sourceId, inboundKey, inboundStreamId);
 
-            return Dispatcher.Invoke(() => BeginPatchForward(systemName, tgid, sourceId));
+            return Dispatcher.Invoke(() => BeginPatchForward(systemName, tgid, sourceId, inboundKey, inboundStreamId));
         }
 
         /// <summary>
