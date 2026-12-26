@@ -104,6 +104,14 @@ namespace dvmconsole
                 StartKeyboardPttWatchdog();
                 return;
             }
+            // The hook sees every application's keys, so a shortcut such as Ctrl+C is not a PTT press.
+            // Hold it off until release, or letting go of Ctrl first would key up on the next repeat.
+            if (!IsModifierKey(key) && IsShortcutModifierDown())
+            {
+                ignoredHeldPttKeys.Add(key);
+                StartKeyboardPttWatchdog();
+                return;
+            }
             int slot = key == settingsManager.GlobalPTTShortcut && key != Keys.None ? 1 :
                 fixedPttBindings.FirstOrDefault(binding => binding.Key == key)?.Slot ?? 0;
             if (slot == 0)
@@ -198,6 +206,23 @@ namespace dvmconsole
                 (keyboardPttTargets.TryGetValue(1, out List<ChannelBox> targets) && targets.Any(card => card.IsOperatorTransmitting));
             SetGlobalPttVisualState(active);
         }
+
+        /// <summary>
+        /// A modifier may itself be the PTT key, in which case it is never held off.
+        /// </summary>
+        private static bool IsModifierKey(Keys key) => key is
+            Keys.ControlKey or Keys.LControlKey or Keys.RControlKey or
+            Keys.Menu or Keys.LMenu or Keys.RMenu or
+            Keys.ShiftKey or Keys.LShiftKey or Keys.RShiftKey or
+            Keys.LWin or Keys.RWin;
+
+        /// <summary>
+        /// Determines whether Ctrl, Alt or Win is held as a shortcut modifier. One held as a PTT key does not
+        /// count, so it cannot block the other PTT keys.
+        /// </summary>
+        private bool IsShortcutModifierDown() =>
+            new[] { Keys.LControlKey, Keys.RControlKey, Keys.LMenu, Keys.RMenu, Keys.LWin, Keys.RWin }
+                .Any(modifier => !keyboardPttDown.ContainsKey(modifier) && IsShortcutKeyPhysicallyDown(modifier));
 
         private static bool IsShortcutKeyPhysicallyDown(Keys key) => (GetAsyncKeyState((int)key) & 0x8000) != 0;
 

@@ -87,6 +87,8 @@ Bindings honor the existing hold/toggle PTT setting, resource selection, RX-only
 
 Use **Click to edit** beside a fixed slot, then click the desired resource card on the console. The editor returns with that resource assigned; tabs can be switched while picking. The pick does not enable the card, transmit, or change the green selection. **Esc** cancels the pick and keeps the previous assignment.
 
+A PTT key pressed while **Ctrl**, **Alt**, or **Win** is held is ignored, so shortcuts such as Ctrl+C do not key up. A modifier can still be a PTT key itself, and holding it does not block the other PTT keys.
+
 Keyboard PTT is suspended throughout editing and resource picking. Use **Set Key** to capture a key, **Esc** to cancel capture, **Clear** to disable a slot, and **Save** to apply. Cancelling the editor discards unsaved changes. Existing global shortcuts remain in slot 1 without a settings migration.
 
 ---
