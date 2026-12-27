@@ -15,6 +15,12 @@ Common optional sections include:
 - `transmitTimeoutSeconds`
 - `web_streams` under a zone
 
+## Opening and recovering a codeplug
+
+Use **File > Open Codeplug**. Console checks the file before disconnecting the current systems or replacing the resource cards. If the file cannot be read or fails validation, the current codeplug and saved startup path stay unchanged. A popup identifies the problem. For YAML errors, check the reported line and the indentation just above it.
+
+If the startup file is missing or invalid, dismiss the popup and open a corrected file or another codeplug. There is no need to delete `UserSettings.json`. A settings import that includes an invalid startup file is rejected before the profile is written. You can deselect **Startup and Sticky State** to import the other categories.
+
 ---
 
 # R02A00 Compatibility
@@ -143,7 +149,7 @@ Fields:
 - `name`: resource/card name.
 - `system`: system name from the `systems` section.
 - `tgid`: target talkgroup ID.
-- `mode`: `p25`, `dmr`, `nxdn`, or `analog`. If omitted, P25 is used.
+- `mode`: `p25`, `dmr`, `nxdn`, or `analog`. If omitted, P25 is used. An unrecognized mode prevents the codeplug from loading.
 - `keyId`: optional encryption key ID, written as a hexadecimal string (for example, `"50"` means `0x50`).
 - `algo`: optional encryption algorithm, such as `aes`, `des`, `arc4`, or `none`.
 - `scrambler_code`: optional analog voice-inversion code (`0` for off, or `2` through `16`); see [Analog](08-Analog.md). This is not an FNE encryption key.
@@ -151,7 +157,7 @@ Fields:
 - `resourceColor`: optional resource card color in hex.
 - `rx_only`: optional receive-only flag. When `true`, the resource card hides PTT, alert tone select, and channel marker/hold controls, and the resource is skipped by global, patch/group, and alert-tone transmit target paths.
 - `card_size`: optional fixed resource card size. Supported values are `small`, `normal`, and `large`. If omitted or invalid, `normal` is used.
-- `slot`: DMR timeslot, either 1 or 2. See **DMR** for clear-channel examples and current limits.
+- `slot`: DMR timeslot, either 1 or 2. Omit it for slot 1. An invalid DMR slot prevents the codeplug from loading. See **DMR** for clear-channel examples and current limits.
 - `ran`: optional NXDN radio access number (0-63, default 0). NXDN does not use DMR timeslots. See **NXDN** for a complete example and encryption requirements.
 
 The console validates target TGs against active talkgroup rules received from the connected FNE when a user attempts to transmit or otherwise use the TG.

@@ -35,9 +35,6 @@ using NWaves.Signals;
 
 using MaterialDesignThemes.Wpf;
 
-using YamlDotNet.Serialization;
-using YamlDotNet.Serialization.NamingConventions;
-
 using dvmconsole.Controls;
 
 using Constants = fnecore.Constants;
@@ -130,6 +127,7 @@ namespace dvmconsole
         private bool isShuttingDown = false;
         private bool shutdownComplete;
         private bool isReloadingResources;
+        private bool isReadingCodeplug;
         private Task resourceReloadTask = Task.CompletedTask;
         private bool suppressSelectedResourcePersistence = false;
         private bool globalPttState = false;
@@ -1112,12 +1110,42 @@ namespace dvmconsole
         }
 
         /// <summary>
-        /// Helper to load the codeplug.
+        /// Validate before entering the destructive part of a resource reload.
         /// </summary>
-        /// <param name="filePath"></param>
-        private Task LoadCodeplug(string filePath)
+        /// <returns>True only if the requested codeplug became active.</returns>
+        private async Task<bool> LoadCodeplug(string filePath)
         {
-            return ReloadResourcesAsync((_, _) => LoadCodeplugCore(filePath));
+            if (isShuttingDown || isReloadingResources || isReadingCodeplug)
+                return false;
+
+            Codeplug candidate;
+            isReadingCodeplug = true;
+            try
+            {
+                candidate = await Task.Run(() => CodeplugLoader.Load(filePath));
+            }
+            catch (Exception ex)
+            {
+                if (isShuttingDown)
+                    return false;
+
+                string reason = ex is InvalidDataException ? ex.Message : "Unexpected error reading the codeplug.";
+                string recovery = Codeplug == null
+                    ? "Use File > Open Codeplug to choose another file."
+                    : "The current codeplug is still active.";
+                Log.WriteWarning($"Codeplug not loaded: {reason}");
+                MessageBox.Show(this, $"Unable to open codeplug:\n{filePath}\n\n{reason}\n\n{recovery}",
+                    "Codeplug Error", MessageBoxButton.OK, MessageBoxImage.Error);
+                return false;
+            }
+            finally
+            {
+                isReadingCodeplug = false;
+            }
+
+            if (!isShuttingDown)
+                await ReloadResourcesAsync((_, _) => LoadCodeplugCore(candidate));
+            return !isShuttingDown && ReferenceEquals(Codeplug, candidate);
         }
 
         /// <summary>Quiesces old resources before replacing their configuration or widgets.</summary>
@@ -1258,7 +1286,7 @@ namespace dvmconsole
             catch (Exception ex) { Log.StackTrace(ex, false); }
         }
 
-        private void LoadCodeplugCore(string filePath)
+        private void LoadCodeplugCore(Codeplug candidate)
         {
             Log.Startup("Loading codeplug");
             ClearNxdnKeys();
@@ -1268,86 +1296,8 @@ namespace dvmconsole
 
             try
             {
-                var deserializer = new DeserializerBuilder()
-                    .WithNamingConvention(CamelCaseNamingConvention.Instance)
-                    .IgnoreUnmatchedProperties()
-                    .Build();
-
-                filePath = Path.GetFullPath(filePath);
-                string yaml = File.ReadAllText(filePath);
-                Codeplug = deserializer.Deserialize<Codeplug>(yaml);
-                if (Codeplug != null)
-                    Codeplug.SourcePath = filePath;
-                Codeplug?.NormalizeGroups();
-
-                // perform codeplug validation
-                List<string> errors = new List<string>();
-
-                // ensure string lengths are acceptable
-                // systems
-                Dictionary<string, string> replacedSystemNames = new Dictionary<string, string>();
-                foreach (Codeplug.System system in Codeplug.Systems ?? new List<Codeplug.System>())
-                {
-                    // ensure system name is less then or equals to the max
-                    if (system.Name.Length > MAX_SYSTEM_NAME_LEN)
-                    {
-                        string original = system.Name;
-                        system.Name = system.Name.Substring(0, MAX_SYSTEM_NAME_LEN);
-                        replacedSystemNames.Add(original, system.Name);
-                        Log.WriteLine($"{original} SYSTEM NAME was greater then {MAX_SYSTEM_NAME_LEN} characters, truncated {system.Name}");
-                    }
-                }
-
-                // zones
-                foreach (Codeplug.Zone zone in Codeplug.Zones ?? new List<Codeplug.Zone>())
-                {
-                    // channels
-                    foreach (Codeplug.Channel channel in zone.Channels ?? new List<Codeplug.Channel>())
-                    {
-                        if (Codeplug.Systems.Find((x) => x.Name == channel.System) == null)
-                            errors.Add($"{channel.Name} refers to an {INVALID_SYSTEM} {channel.System}.");
-
-                        if (!channel.ValidateP25EncryptionConfig(out string encryptionError))
-                            errors.Add($"{channel.Name}: {encryptionError} TX is blocked until corrected.");
-
-                        // because we possibly truncated system names above lets see if we
-                        // have to replaced the related system name
-                        if (replacedSystemNames.ContainsKey(channel.System))
-                            channel.System = replacedSystemNames[channel.System];
-
-                        // ensure channel name is less then or equals to the max
-                        if (channel.Name.Length > MAX_CHANNEL_NAME_LEN)
-                        {
-                            string original = channel.Name;
-                            channel.Name = channel.Name.Substring(0, MAX_CHANNEL_NAME_LEN);
-                            Log.WriteLine($"{original} CHANNEL NAME was greater then {MAX_CHANNEL_NAME_LEN} characters, truncated {channel.Name}");
-                        }
-
-                        // clamp slot value
-                        if (channel.Slot <= 0)
-                            channel.Slot = 1;
-                        if (channel.Slot > 2)
-                            channel.Slot = 1;
-                    }
-
-                    foreach (Codeplug.WebStream stream in zone.WebStreams ?? new List<Codeplug.WebStream>())
-                    {
-                        if (string.IsNullOrWhiteSpace(stream.Name))
-                            errors.Add($"Zone '{zone.Name}' has a web stream missing a name.");
-                        if (string.IsNullOrWhiteSpace(stream.Url))
-                            errors.Add($"Web stream '{stream.Name}' is missing a URL.");
-                    }
-                }
-
-                foreach (Codeplug.Group patchGroup in Codeplug.Groups ?? new List<Codeplug.Group>())
-                {
-                    if (string.IsNullOrWhiteSpace(patchGroup.Name))
-                        errors.Add("A group is missing a name.");
-                    if (!patchGroup.IsPatchGroup() && !patchGroup.IsMultiselectGroup())
-                        errors.Add($"Group '{patchGroup.Name}' has invalid type '{patchGroup.Type}'. Expected 'patch' or 'multiselect'.");
-                }
-
-                patchGroupsWindow.SetMembershipContext(filePath);
+                Codeplug = candidate;
+                patchGroupsWindow.SetMembershipContext(candidate.SourcePath);
                 patchGroupsWindow.SetPatchGroups(Codeplug.Groups, GetConfiguredChannels());
                 PruneSettingsForLoadedCodeplug();
                 patchGroupModes = patchGroupsWindow.GetPatchGroupModes();
@@ -1358,17 +1308,9 @@ namespace dvmconsole
                 patchManager.ApplyMemberships(FilterPatchMemberships(memberships, patchGroupEnabledStates), patchGroupModes);
                 PublishActiveGroups(publishImmediately: true, reason: "codeplug loaded");
 
-                // compile list of errors and throw up a messagebox of doom
-                if (errors.Count > 0)
-                {
-                    string newLine = Environment.NewLine + Environment.NewLine;
-                    string messageBoxString = $"Loaded codeplug {filePath} contains errors. {PLEASE_CHECK_CODEPLUG}" + newLine;
-                    foreach (string error in errors)
-                        messageBoxString += error + newLine;
-                    messageBoxString = messageBoxString.TrimEnd(new char[] { '\r', '\n' });
-
-                    MessageBox.Show(messageBoxString, "Error", MessageBoxButton.OK, MessageBoxImage.Error);
-                }
+                if (candidate.LoadWarnings.Count > 0)
+                    MessageBox.Show(this, string.Join(Environment.NewLine, candidate.LoadWarnings),
+                        "Codeplug Warning", MessageBoxButton.OK, MessageBoxImage.Warning);
 
                 Log.Startup("Loading configured keys");
                 LoadConfiguredEkcKeys();
@@ -1385,7 +1327,7 @@ namespace dvmconsole
                 MainWindow_SizeChanged(this, null);
                 if (!isShuttingDown)
                 {
-                    settingsManager.LastCodeplugPath = filePath;
+                    settingsManager.LastCodeplugPath = candidate.SourcePath;
                     settingsManager.SaveSettings();
                     Log.Startup("Codeplug loaded");
                 }
@@ -4956,9 +4898,9 @@ namespace dvmconsole
             menuRestoreSelectedChannels.IsChecked = settingsManager.RestoreSelectedChannelsOnStartup;
             menuKeepWindowOnTop.IsChecked = settingsManager.KeepWindowOnTop;
 
-            if (!string.IsNullOrEmpty(settingsManager.LastCodeplugPath) && File.Exists(settingsManager.LastCodeplugPath))
+            if (!string.IsNullOrWhiteSpace(settingsManager.LastCodeplugPath))
                 await LoadCodeplug(settingsManager.LastCodeplugPath);
-            else
+            if (Codeplug == null && !isShuttingDown)
                 await GenerateChannelWidgets();
 
             if (isShuttingDown)
@@ -5048,13 +4990,8 @@ namespace dvmconsole
                 Title = "Open Codeplug"
             };
 
-            if (openFileDialog.ShowDialog() == true)
-            {
-                await LoadCodeplug(openFileDialog.FileName);
-
-                if (Codeplug != null && !isShuttingDown)
-                    noSaveSettingsOnClose = false;
-            }
+            if (openFileDialog.ShowDialog() == true && await LoadCodeplug(openFileDialog.FileName))
+                noSaveSettingsOnClose = false;
         }
 
         /// <summary>
@@ -5367,6 +5304,9 @@ namespace dvmconsole
 
         private void SettingsTransfer_Click(object sender, RoutedEventArgs e)
         {
+            if (isReadingCodeplug || isReloadingResources || isShuttingDown)
+                return;
+
             SettingsTransferWindow settingsTransferWindow = new SettingsTransferWindow(
                 settingsManager,
                 ApplyImportedSettingsToRuntime,
@@ -5497,8 +5437,12 @@ namespace dvmconsole
             }
         }
 
-        private Task ApplyImportedSettingsToRuntime()
+        private Task ApplyImportedSettingsToRuntime(Codeplug candidate)
         {
+            // A partial settings import must not reopen a changed or missing file on disk.
+            if (candidate == null && !string.IsNullOrWhiteSpace(settingsManager.LastCodeplugPath))
+                candidate = Codeplug;
+
             return ReloadResourcesAsync((channels, streams) =>
             {
                 menuToggleLockWidgets.IsChecked = settingsManager.LockWidgets;
@@ -5517,8 +5461,8 @@ namespace dvmconsole
                 audioManager.ReloadOutputDevices();
                 ApplyConfiguredInputDevice();
 
-                if (!string.IsNullOrWhiteSpace(settingsManager.LastCodeplugPath) && File.Exists(settingsManager.LastCodeplugPath))
-                    LoadCodeplugCore(settingsManager.LastCodeplugPath);
+                if (candidate != null)
+                    LoadCodeplugCore(candidate);
                 else
                     GenerateChannelWidgetsCore(channels, streams);
             });

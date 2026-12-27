@@ -47,6 +47,8 @@ namespace dvmconsole
         [YamlIgnore]
         public string SourcePath { get; internal set; }
 
+        internal List<string> LoadWarnings { get; } = new();
+
         /// <summary>
         /// The location of a password-protected KFDEKC container.
         /// </summary>
@@ -313,7 +315,7 @@ namespace dvmconsole
             /// <summary>
             /// DMR Timeslot.
             /// </summary>
-            public int Slot { get; set; }
+            public int Slot { get; set; } = 1;
             /// <summary>
             /// Textual algorithm name.
             /// </summary>

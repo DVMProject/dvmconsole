@@ -1136,6 +1136,12 @@ namespace dvmconsole
         public List<string> ImportSettingsTransfer(string filePath, IEnumerable<string> categoryIds, SettingsTransferScope scope,
             ICollection<string> skippedPatches)
         {
+            return ImportSettingsTransfer(filePath, categoryIds, scope, skippedPatches, out _);
+        }
+
+        internal List<string> ImportSettingsTransfer(string filePath, IEnumerable<string> categoryIds, SettingsTransferScope scope,
+            ICollection<string> skippedPatches, out Codeplug codeplug)
+        {
             if (string.IsNullOrWhiteSpace(filePath))
                 throw new ArgumentException("Import path is required.", nameof(filePath));
             if (!File.Exists(filePath))
@@ -1160,6 +1166,17 @@ namespace dvmconsole
 
             SettingsTransferScope normalizedScope = BuildImportSettingsTransferScope(scope, transferFile.Scope);
             bool scopedTransfer = normalizedScope?.HasScope == true;
+
+            // Validate an imported startup path before writing the profile or taking the persistence lock.
+            codeplug = null;
+            if (!scopedTransfer && selectedCategories.Any(category => category.Id == "startup") &&
+                transferFile.Settings.TryGetValue(nameof(LastCodeplugPath), StringComparison.OrdinalIgnoreCase, out JToken pathToken))
+            {
+                string path = pathToken.ToObject<string>();
+                if (!string.IsNullOrWhiteSpace(path))
+                    codeplug = CodeplugLoader.Load(path);
+            }
+
             lock (persistenceSync)
             {
                 if (resetPending)
@@ -1232,6 +1249,8 @@ namespace dvmconsole
                     candidate.ToolbarClockConfigSlots = null;
 
                 candidate.NormalizeImportedSettings();
+                if (codeplug != null)
+                    candidate.LastCodeplugPath = codeplug.SourcePath;
                 WriteSettingsFile(JsonConvert.SerializeObject(candidate, Formatting.Indented));
                 ApplySnapshot(candidate);
                 savesBlocked = false;
