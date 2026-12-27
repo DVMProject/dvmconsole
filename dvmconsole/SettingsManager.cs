@@ -326,12 +326,11 @@ namespace dvmconsole
         /// <summary>
         /// Persisted timed announcement for a custom alert tone.
         /// </summary>
-        public class AlertToneScheduleConfig
+        public class AlertToneScheduleConfig : ToneTargetConfig
         {
             public string Id { get; set; } = Guid.NewGuid().ToString("N");
             public string DisplayName { get; set; } = string.Empty;
             public string AlertToneId { get; set; } = string.Empty;
-            public string TargetResourceKey { get; set; } = string.Empty;
             public bool Enabled { get; set; } = true;
             public string Mode { get; set; } = ALERT_TONE_SCHEDULE_MODE_ONCE;
             public DateTime NextRunLocal { get; set; } = DateTime.Now.AddMinutes(5);
@@ -342,11 +341,10 @@ namespace dvmconsole
         /// <summary>
         /// Persisted generated tone preset.
         /// </summary>
-        public class TonePresetConfig
+        public class TonePresetConfig : ToneTargetConfig
         {
             public string Id { get; set; } = Guid.NewGuid().ToString("N");
             public string DisplayName { get; set; } = string.Empty;
-            public string TargetResourceKey { get; set; } = string.Empty;
             public List<TonePresetStep> Steps { get; set; } = new List<TonePresetStep>();
         }
 
@@ -363,11 +361,10 @@ namespace dvmconsole
         /// <summary>
         /// Persisted DTMF preset.
         /// </summary>
-        public class DtmfPresetConfig
+        public class DtmfPresetConfig : ToneTargetConfig
         {
             public string Id { get; set; } = Guid.NewGuid().ToString("N");
             public string DisplayName { get; set; } = string.Empty;
-            public string TargetResourceKey { get; set; } = string.Empty;
             public List<DtmfPresetStep> Steps { get; set; } = new List<DtmfPresetStep>();
         }
 
@@ -1564,7 +1561,7 @@ namespace dvmconsole
                     Id = schedule.Id,
                     DisplayName = schedule.DisplayName,
                     AlertToneId = schedule.AlertToneId,
-                    TargetResourceKey = schedule.TargetResourceKey,
+                    Target = schedule.Target,
                     Enabled = schedule.Enabled,
                     Mode = schedule.Mode,
                     NextRunLocal = schedule.NextRunLocal,
@@ -1584,7 +1581,7 @@ namespace dvmconsole
                 {
                     Id = config.Id,
                     DisplayName = config.DisplayName,
-                    TargetResourceKey = config.TargetResourceKey,
+                    Target = config.Target,
                     Steps = config.Steps
                 })
                 .ToList();
@@ -1600,7 +1597,7 @@ namespace dvmconsole
                 {
                     Id = config.Id,
                     DisplayName = config.DisplayName,
-                    TargetResourceKey = config.TargetResourceKey,
+                    Target = config.Target,
                     Steps = config.Steps
                 })
                 .ToList();
@@ -2125,7 +2122,7 @@ namespace dvmconsole
                         Id = string.IsNullOrWhiteSpace(config.Id) ? Guid.NewGuid().ToString("N") : config.Id,
                         DisplayName = string.IsNullOrWhiteSpace(config.DisplayName) ? "Timed Announcement" : config.DisplayName.Trim(),
                         AlertToneId = config.AlertToneId?.Trim() ?? string.Empty,
-                        TargetResourceKey = config.TargetResourceKey?.Trim() ?? string.Empty,
+                        Target = config.Target,
                         Enabled = config.Enabled,
                         Mode = mode,
                         NextRunLocal = NormalizeScheduleDateTime(config.NextRunLocal),
@@ -2160,7 +2157,7 @@ namespace dvmconsole
                     Id = config.Id,
                     DisplayName = config.DisplayName,
                     AlertToneId = config.AlertToneId,
-                    TargetResourceKey = config.TargetResourceKey,
+                    Target = config.Target,
                     Enabled = config.Enabled,
                     Mode = config.Mode,
                     NextRunLocal = config.NextRunLocal,
@@ -2253,7 +2250,7 @@ namespace dvmconsole
                 {
                     Id = string.IsNullOrWhiteSpace(config.Id) ? Guid.NewGuid().ToString("N") : config.Id,
                     DisplayName = string.IsNullOrWhiteSpace(config.DisplayName) ? "Tone Preset" : config.DisplayName.Trim(),
-                    TargetResourceKey = config.TargetResourceKey?.Trim() ?? string.Empty,
+                    Target = config.Target,
                     Steps = NormalizeTonePresetSteps(config.Steps)
                 })
                 .Where(config => config.Steps.Count > 0)
@@ -2291,7 +2288,7 @@ namespace dvmconsole
                 {
                     Id = config.Id,
                     DisplayName = config.DisplayName,
-                    TargetResourceKey = config.TargetResourceKey,
+                    Target = config.Target,
                     Steps = config.Steps
                         .Select(step => new TonePresetStep
                         {
@@ -2330,7 +2327,7 @@ namespace dvmconsole
                 {
                     Id = string.IsNullOrWhiteSpace(config.Id) ? Guid.NewGuid().ToString("N") : config.Id,
                     DisplayName = string.IsNullOrWhiteSpace(config.DisplayName) ? "DTMF Preset" : config.DisplayName.Trim(),
-                    TargetResourceKey = config.TargetResourceKey?.Trim() ?? string.Empty,
+                    Target = config.Target,
                     Steps = NormalizeDtmfPresetSteps(config.Steps)
                 })
                 .Where(config => config.Steps.Count > 0)
@@ -2372,7 +2369,7 @@ namespace dvmconsole
                 {
                     Id = config.Id,
                     DisplayName = config.DisplayName,
-                    TargetResourceKey = config.TargetResourceKey,
+                    Target = config.Target,
                     Steps = config.Steps
                         .Select(step => new DtmfPresetStep
                         {
@@ -2970,6 +2967,35 @@ namespace dvmconsole
                 validSelectableEncryptionKeys?.Where(v => !string.IsNullOrWhiteSpace(v)) ?? Enumerable.Empty<string>(),
                 StringComparer.OrdinalIgnoreCase);
             changed |= PruneDictionary(SelectableEncryptionStates, selectableEncryptionKeys);
+
+            if (changed)
+                SaveSettings();
+        }
+
+        /// <summary>
+        /// Adds the mode and timeslot to targets saved without them, when only one TX-capable channel can be meant.
+        /// </summary>
+        public void IdentifyToneTargets(IEnumerable<Codeplug.Channel> channels)
+        {
+            ILookup<string, ToneTarget> targets = (channels ?? Enumerable.Empty<Codeplug.Channel>())
+                .Where(channel => !channel.RxOnly)
+                .Select(ToneTarget.For)
+                .Distinct()
+                .ToLookup(target => target.ResourceKey);
+
+            bool changed = false;
+            foreach (ToneTargetConfig config in (AlertToneSchedules ?? new List<AlertToneScheduleConfig>())
+                .Concat<ToneTargetConfig>(TonePresets ?? new List<TonePresetConfig>())
+                .Concat(DtmfPresets ?? new List<DtmfPresetConfig>())
+                .Where(config => config != null && config.Target.Mode == null))
+            {
+                List<ToneTarget> matches = targets[config.Target.ResourceKey].ToList();
+                if (matches.Count != 1)
+                    continue;
+
+                config.Target = matches[0];
+                changed = true;
+            }
 
             if (changed)
                 SaveSettings();

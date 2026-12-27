@@ -86,7 +86,7 @@ namespace dvmconsole
         {
             private string displayName;
             private string alertToneId;
-            private string targetResourceKey;
+            private ToneTarget target = ToneTarget.None;
             private bool enabled = true;
             private string mode = SettingsManager.ALERT_TONE_SCHEDULE_MODE_ONCE;
             private DateTime nextRunLocal = DateTime.Now.AddMinutes(5);
@@ -121,17 +121,17 @@ namespace dvmconsole
                 }
             }
 
-            public string TargetResourceKey
+            public ToneTarget Target
             {
-                get => targetResourceKey;
+                get => target;
                 set
                 {
-                    string normalizedValue = value?.Trim() ?? string.Empty;
-                    if (targetResourceKey == normalizedValue)
+                    // A list without the saved channel reports null; that must not clear the saved target.
+                    if (value == null || target == value)
                         return;
 
-                    targetResourceKey = normalizedValue;
-                    PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(TargetResourceKey)));
+                    target = value;
+                    PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Target)));
                 }
             }
 
@@ -222,7 +222,7 @@ namespace dvmconsole
 
         public sealed class AlertToneTargetItem
         {
-            public string Key { get; set; } = string.Empty;
+            public ToneTarget Target { get; set; } = ToneTarget.None;
             public string DisplayName { get; set; } = string.Empty;
         }
 
@@ -267,7 +267,7 @@ namespace dvmconsole
             boardTabs.AddRange(AlertTones.SelectMany(item => item.BoardTabs).Except(boardTabs, StringComparer.OrdinalIgnoreCase).ToList());
 
             TargetResources = (targetResources ?? Enumerable.Empty<AlertToneTargetItem>())
-                .Where(target => target != null && !string.IsNullOrWhiteSpace(target.Key))
+                .Where(target => target != null && !string.IsNullOrWhiteSpace(target.Target.ResourceKey))
                 .OrderBy(target => target.DisplayName, StringComparer.OrdinalIgnoreCase)
                 .ToList();
 
@@ -480,7 +480,7 @@ namespace dvmconsole
                 Id = Guid.NewGuid().ToString("N"),
                 DisplayName = $"{selectedTone.DisplayName} announcement",
                 AlertToneId = selectedTone.Id,
-                TargetResourceKey = firstTarget.Key,
+                Target = firstTarget.Target,
                 Enabled = true,
                 Mode = SettingsManager.ALERT_TONE_SCHEDULE_MODE_ONCE,
                 NextRunLocal = RoundToNextMinute(DateTime.Now.AddMinutes(5)),
@@ -569,19 +569,19 @@ namespace dvmconsole
                 sanitizedItems.Select(item => item.Id),
                 StringComparer.OrdinalIgnoreCase);
             HashSet<string> validTargetKeys = new HashSet<string>(
-                TargetResources.Select(target => target.Key),
+                TargetResources.Select(target => target.Target.ResourceKey),
                 StringComparer.OrdinalIgnoreCase);
 
             List<AlertToneScheduleManagerItem> sanitizedSchedules = Schedules
                 .Where(schedule => schedule != null &&
                                    validAlertToneIds.Contains(schedule.AlertToneId) &&
-                                   validTargetKeys.Contains(schedule.TargetResourceKey))
+                                   validTargetKeys.Contains(schedule.Target.ResourceKey))
                 .Select(schedule => new AlertToneScheduleManagerItem
                 {
                     Id = string.IsNullOrWhiteSpace(schedule.Id) ? Guid.NewGuid().ToString("N") : schedule.Id,
                     DisplayName = string.IsNullOrWhiteSpace(schedule.DisplayName) ? "Timed Announcement" : schedule.DisplayName.Trim(),
                     AlertToneId = schedule.AlertToneId,
-                    TargetResourceKey = schedule.TargetResourceKey,
+                    Target = schedule.Target,
                     Enabled = schedule.Enabled,
                     Mode = schedule.Mode,
                     NextRunLocal = schedule.NextRunLocal,
@@ -651,7 +651,7 @@ namespace dvmconsole
                 Id = string.IsNullOrWhiteSpace(config?.Id) ? Guid.NewGuid().ToString("N") : config.Id,
                 DisplayName = string.IsNullOrWhiteSpace(config?.DisplayName) ? "Timed Announcement" : config.DisplayName,
                 AlertToneId = config?.AlertToneId ?? string.Empty,
-                TargetResourceKey = config?.TargetResourceKey ?? string.Empty,
+                Target = config?.Target,
                 Enabled = config?.Enabled ?? true,
                 Mode = config?.Mode ?? SettingsManager.ALERT_TONE_SCHEDULE_MODE_ONCE,
                 NextRunLocal = config?.NextRunLocal ?? RoundToNextMinute(DateTime.Now.AddMinutes(5)),
