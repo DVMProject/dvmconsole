@@ -7902,10 +7902,12 @@ namespace dvmconsole
             if (!patchForwardWarnings.TryGetValue(inboundKey, out var warned) || warned.StreamId != inboundStreamId)
                 patchForwardWarnings[inboundKey] = warned = (inboundStreamId, new HashSet<string>());
             string targetKey = BuildPatchTargetKey(systemName, tgid);
-            if (!ValidateTalkgroupAvailability(fne, cpgChannel, channelBox, showWarning: !warned.Targets.Contains(targetKey)))
+            if (!ValidateTalkgroupAvailability(fne, cpgChannel, channelBox, showWarning: false))
             {
-                warned.Targets.Add(targetKey);
                 Log.WriteWarning($"Patch forward target blocked: {channelBox.ChannelName} ({systemName} TG {tgid}) is unavailable on the FNE.");
+                // Open the popup after this frame; waiting for it here holds up the inbound call until it times out.
+                if (warned.Targets.Add(targetKey))
+                    Dispatcher.BeginInvoke(() => ValidateTalkgroupAvailability(fne, cpgChannel, channelBox, showWarning: true));
                 return 0;
             }
 
