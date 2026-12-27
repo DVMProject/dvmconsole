@@ -61,6 +61,7 @@
     <None Remove="Assets\pageselect.png" />
     <None Remove="Assets\pttselect.png" />
     <None Remove="Assets\select.png" />
+    <None Remove="Assets\toneboard.png" />
     <None Remove="Assets\transmit_in_patch.png" />
     <None Remove="Assets\transmit_in_msel.png" />
     <None Remove="Assets\transmit_out_msel.png" />
@@ -173,6 +174,9 @@
       <CopyToOutputDirectory>Never</CopyToOutputDirectory>
     </Resource>
     <Resource Include="Assets\select.png">
+      <CopyToOutputDirectory>Never</CopyToOutputDirectory>
+    </Resource>
+    <Resource Include="Assets\toneboard.png">
       <CopyToOutputDirectory>Never</CopyToOutputDirectory>
     </Resource>
   </ItemGroup>

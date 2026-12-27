@@ -167,6 +167,8 @@ namespace dvmconsole
         /// Saved DTMF presets using a stable ID.
         /// </summary>
         public List<DtmfPresetConfig> DtmfPresets { get; set; } = new List<DtmfPresetConfig>();
+        /// <summary>One-click pages scoped to their original codeplug.</summary>
+        public List<ToneboardPage> ToneboardPages { get; set; } = new();
 
         /// <summary>
         /// 
@@ -643,7 +645,7 @@ namespace dvmconsole
             {
                 Id = "alerts",
                 DisplayName = "Alert Tones and Tone Presets",
-                Description = "Custom tone list, labels, file paths, tab assignments, tone positions, timed announcements, generated tone presets, and DTMF presets.",
+                Description = "Custom tones, labels, file paths, tab assignments, positions, timed announcements, QCII and DTMF presets, and Toneboard pages.",
                 PropertyNames = new List<string>
                 {
                     nameof(AlertTones),
@@ -652,7 +654,8 @@ namespace dvmconsole
                     nameof(AlertToneTabs),
                     nameof(AlertTonePositions),
                     nameof(TonePresets),
-                    nameof(DtmfPresets)
+                    nameof(DtmfPresets),
+                    nameof(ToneboardPages)
                 }
             },
             new SettingsTransferCategoryDefinition
@@ -1930,6 +1933,7 @@ namespace dvmconsole
             AlertToneSchedules = NormalizeAlertToneScheduleConfigs(AlertToneSchedules);
             TonePresets = NormalizeTonePresetConfigs(TonePresets);
             DtmfPresets = NormalizeDtmfPresetConfigs(DtmfPresets);
+            ToneboardPages ??= new List<ToneboardPage>();
             ChannelOutputDevices ??= new Dictionary<string, int>();
             ChannelOutputDeviceKeys ??= new Dictionary<string, string>();
             ChannelVolumes ??= new Dictionary<string, double>();

@@ -172,6 +172,14 @@
 
                 <Separator />
 
+                <Button x:Name="btnToneboard" Height="42" Width="42" Click="Toneboard_Click" ToolTip="Toneboard" materialDesign:ButtonAssist.CornerRadius="5" Padding="0"
+                        HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
+                        Style="{StaticResource ConsoleToolbarButton}">
+                    <Control Style="{StaticResource ConsoleToolbarIcon}" Template="{StaticResource ConsoleIcon.Toneboard}" />
+                </Button>
+
+                <Separator />
+
                 <!-- Page Subscriber -->
                 <Button x:Name="btnPageSub" Height="42" Width="42" Click="PageRID_Click" ToolTip="Page Subscriber" materialDesign:ButtonAssist.CornerRadius="5" Padding="0"
                         HorizontalContentAlignment="Center" VerticalContentAlignment="Center"

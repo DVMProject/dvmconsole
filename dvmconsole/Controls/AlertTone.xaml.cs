@@ -92,6 +92,24 @@ namespace dvmconsole.Controls
                 : displayName;
         }
 
+        /// <summary>Toneboard pages use the same send control as file tones, but have no audio file.</summary>
+        internal AlertTone(ToneboardPage page)
+        {
+            InitializeComponent();
+            AlertFileName = page.DisplayName;
+            Card.Background = Brushes.Goldenrod;
+            CardContent.ToolTip = $"Send {page.Kind}: {page.DisplayName}\n{page.Target}\nRight-click to edit or remove.";
+            PageType.Text = page.Kind;
+            PageType.Visibility = Visibility.Visible;
+            if (page.Kind == ToneboardPage.Radio)
+            {
+                ActionIcon.Template = (ControlTemplate)FindResource("ConsoleIcon.Page");
+                int count = page.Rid?.Split(',').Length ?? 0;
+                if (count > 1)
+                    PageType.Text = $"RID ({count})";
+            }
+        }
+
         /// <summary>
         /// 
         /// </summary>

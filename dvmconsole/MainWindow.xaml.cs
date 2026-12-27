@@ -1166,6 +1166,8 @@ namespace dvmconsole
             {
                 settingsManager.EndResourceReload(completed);
                 isReloadingResources = false;
+                if (!isShuttingDown)
+                    RefreshToneboard();
                 IsEnabled = !isShuttingDown;
                 Cursor = Cursors.Arrow;
             }
@@ -2042,8 +2044,11 @@ namespace dvmconsole
             if (toneboardWindow == null)
             {
                 toneboardWindow = new ToneboardWindow(SendAlertTone, ManageAlertTones_Click) { Owner = this };
+                toneboardWindow.EditPage += EditToneboardPage;
+                toneboardWindow.RemovePage += RemoveToneboardPage;
+                toneboardWindow.SendPage += SendToneboardPageAsync;
                 toneboardWindow.Closed += (_, _) => toneboardWindow = null;
-                toneboardWindow.RefreshTones(settingsManager.GetAlertToneConfigs());
+                RefreshToneboard();
                 toneboardWindow.Show();
             }
 
@@ -2055,7 +2060,8 @@ namespace dvmconsole
         private void LoadAlertToneWidgets(TabItem defaultTab = null)
         {
             List<SettingsManager.AlertToneConfig> tones = settingsManager.GetAlertToneConfigs();
-            toneboardWindow?.RefreshTones(tones);
+            if (!isReloadingResources)
+                RefreshToneboard(tones);
             if (!settingsManager.ShowAlertTones || Codeplug == null)
                 return;
 

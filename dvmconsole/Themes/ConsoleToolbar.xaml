@@ -88,6 +88,18 @@
         </Viewbox>
     </ControlTemplate>
 
+    <ControlTemplate x:Key="ConsoleIcon.Toneboard" TargetType="Control">
+        <Viewbox Stretch="Uniform">
+            <Canvas Width="32" Height="32">
+                <Path Stroke="{TemplateBinding Foreground}" StrokeThickness="1.8" StrokeLineJoin="Round"
+                      Data="M5,5 H14 V14 H5 Z M18,5 H27 V14 H18 Z M5,18 H14 V27 H5 Z" />
+                <Path Stroke="{DynamicResource ConsoleIconAmber}" StrokeThickness="2" StrokeLineJoin="Round"
+                      Data="M22,25 V17 L27,18.5 V21" />
+                <Ellipse Canvas.Left="17.5" Canvas.Top="23" Width="5.5" Height="4.5" Fill="{DynamicResource ConsoleIconAmber}" />
+            </Canvas>
+        </Viewbox>
+    </ControlTemplate>
+
     <ControlTemplate x:Key="ConsoleIcon.Page" TargetType="Control">
         <Viewbox Stretch="Uniform">
             <Canvas Width="32" Height="32">
