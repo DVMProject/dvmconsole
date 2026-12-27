@@ -56,6 +56,7 @@ namespace dvmconsole.Controls
         private const double VOLUME_METER_VISIBLE_THRESHOLD = 0.01;
         private static readonly Brush SELECTABLE_ENCRYPTION_ON_BRUSH = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#FFC107"));
         private static readonly Brush SELECTABLE_ENCRYPTION_OFF_BRUSH = Brushes.LightGray;
+        private static readonly Brush TAR_BRUSH = new SolidColorBrush(Color.FromRgb(0xD7, 0xB2, 0xFF));
 
         public readonly static Border BORDER_DEFAULT;
         public readonly static Border BORDER_GREEN;
@@ -65,8 +66,12 @@ namespace dvmconsole.Controls
         public readonly static LinearGradientBrush DARK_GRAY_GRADIENT;      // Delected/Disconnected Color
         public readonly static LinearGradientBrush BLUE_GRADIENT;           // Selected Channel Color
         public readonly static LinearGradientBrush RED_GRADIENT;            // Playback Selected Color
-        public readonly static LinearGradientBrush GREEN_GRADIENT;          // Clear Rx Color
-        public readonly static LinearGradientBrush ORANGE_GRADIENT;         // Encrypted Rx Color
+        public readonly static LinearGradientBrush GREEN_GRADIENT;
+        public readonly static LinearGradientBrush ORANGE_GRADIENT;
+
+        // Keep receive colors independent of the shared PTT, page and status brushes.
+        private static readonly LinearGradientBrush CLEAR_RX_GRADIENT;
+        private static readonly LinearGradientBrush SECURE_RX_GRADIENT;
 
         private const string ERR_NO_LOADED_ENC_KEY = "does not have a loaded encryption key";
 
@@ -884,6 +889,15 @@ namespace dvmconsole.Controls
 
             ORANGE_GRADIENT.GradientStops.Add(new GradientStop((Color)ColorConverter.ConvertFromString("#F0FFAF00"), 0.535));
             ORANGE_GRADIENT.GradientStops.Add(new GradientStop((Color)ColorConverter.ConvertFromString("#F0C68700"), 0.567));
+
+            CLEAR_RX_GRADIENT = GREEN_GRADIENT.Clone();
+            CLEAR_RX_GRADIENT.GradientStops[0].Color = Color.FromRgb(0x00, 0x70, 0x2A);
+            CLEAR_RX_GRADIENT.GradientStops[1].Color = Color.FromRgb(0x00, 0x55, 0x20);
+
+            SECURE_RX_GRADIENT = ORANGE_GRADIENT.Clone();
+            SECURE_RX_GRADIENT.GradientStops[0].Color = Color.FromRgb(0xFF, 0xC9, 0x33);
+            SECURE_RX_GRADIENT.GradientStops[1].Color = Color.FromRgb(0xD8, 0x98, 0x0B);
+
             BORDER_DEFAULT = new Border
             {
                 BorderBrush = new SolidColorBrush(Colors.LightGray),
@@ -1344,9 +1358,7 @@ namespace dvmconsole.Controls
             Dispatcher.Invoke(() =>
             {
                 SelectableEncryptionVisibility = IsEncryptionSelectable ? Visibility.Visible : Visibility.Collapsed;
-                SelectableEncryptionForeground = IsTxEncrypted
-                    ? SELECTABLE_ENCRYPTION_ON_BRUSH
-                    : SELECTABLE_ENCRYPTION_OFF_BRUSH;
+                UpdateSelectableEncryptionStyle();
                 bool analog = string.Equals(ChannelMode, "ANALOG", StringComparison.OrdinalIgnoreCase);
                 SelectableEncryptionToolTip = analog
                     ? IsTxEncrypted
@@ -1356,6 +1368,16 @@ namespace dvmconsole.Controls
                         ? "Selectable encryption: encrypted TX. Click to transmit clear."
                         : "Selectable encryption: clear TX. Click to transmit encrypted.";
             });
+        }
+
+        /// <summary>
+        /// Keep the TX selection distinct when the secure RX background masks the amber indicator.
+        /// </summary>
+        private void UpdateSelectableEncryptionStyle()
+        {
+            SelectableEncryptionForeground = IsReceivingEncrypted
+                ? (IsTxEncrypted ? Brushes.Black : Brushes.DarkSlateGray)
+                : (IsTxEncrypted ? SELECTABLE_ENCRYPTION_ON_BRUSH : SELECTABLE_ENCRYPTION_OFF_BRUSH);
         }
 
         /// <summary>
@@ -1369,13 +1391,17 @@ namespace dvmconsole.Controls
                 return;
             }
 
+            ChannelTextBlock.Foreground = IsReceivingEncrypted ? Brushes.Black : Brushes.White;
+            LastSrcIdTextBlock.Foreground = SystemTextBlock.Foreground = IsReceivingEncrypted ? Brushes.Black : Brushes.Gold;
+            TarTextBlock.Foreground = IsReceivingEncrypted ? Brushes.Indigo : TAR_BRUSH;
+            UpdateSelectableEncryptionStyle();
             if (IsReceivingEncrypted)
             {
-                SetCardBackground(ORANGE_GRADIENT);
+                SetCardBackground(SECURE_RX_GRADIENT);
             }
             else if (IsReceiving)
             {
-                SetCardBackground(GREEN_GRADIENT);
+                SetCardBackground(CLEAR_RX_GRADIENT);
             }
             else
             {

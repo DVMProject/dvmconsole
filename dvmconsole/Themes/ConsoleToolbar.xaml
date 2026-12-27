@@ -59,10 +59,10 @@
     <ControlTemplate x:Key="ConsoleIcon.Config" TargetType="Control">
         <Viewbox Stretch="Uniform">
             <Canvas Width="32" Height="32">
-                <Path Stroke="{TemplateBinding Foreground}" StrokeThickness="1.8" StrokeLineJoin="Round"
-                      Data="M6,5 L26,5 26,23 6,23 Z M16,23 V28 M11,28 H21 M10,11 H22 M10,17 H22" />
-                <Path Stroke="{DynamicResource ConsoleIconBlue}" StrokeThickness="3" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
-                      Data="M14,10 V12 M20,16 V18" />
+                <Path Stroke="{TemplateBinding Foreground}" StrokeThickness="1.9" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                      Data="M5,25.5 V7 H12.5 L15.5,10.5 H26 V14.5" />
+                <Path Stroke="{DynamicResource ConsoleIconBlue}" StrokeThickness="1.9" StrokeLineJoin="Round"
+                      Data="M5,25.5 L9.5,14.5 H30 L25.5,25.5 Z" />
             </Canvas>
         </Viewbox>
     </ControlTemplate>
@@ -88,6 +88,18 @@
         </Viewbox>
     </ControlTemplate>
 
+    <ControlTemplate x:Key="ConsoleIcon.Toneboard" TargetType="Control">
+        <Viewbox Stretch="Uniform">
+            <Canvas Width="32" Height="32">
+                <Path Stroke="{TemplateBinding Foreground}" StrokeThickness="1.8" StrokeLineJoin="Round"
+                      Data="M5,5 H14 V14 H5 Z M18,5 H27 V14 H18 Z M5,18 H14 V27 H5 Z" />
+                <Path Stroke="{DynamicResource ConsoleIconAmber}" StrokeThickness="2" StrokeLineJoin="Round"
+                      Data="M22,25 V17 L27,18.5 V21" />
+                <Ellipse Canvas.Left="17.5" Canvas.Top="23" Width="5.5" Height="4.5" Fill="{DynamicResource ConsoleIconAmber}" />
+            </Canvas>
+        </Viewbox>
+    </ControlTemplate>
+
     <ControlTemplate x:Key="ConsoleIcon.Page" TargetType="Control">
         <Viewbox Stretch="Uniform">
             <Canvas Width="32" Height="32">
@@ -104,12 +116,12 @@
     <ControlTemplate x:Key="ConsoleIcon.Select" TargetType="Control">
         <Viewbox Stretch="Uniform">
             <Canvas Width="32" Height="32">
-                <Path Stroke="{DynamicResource ConsoleIconBlue}" StrokeThickness="1.8" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
-                      Data="M4,10 V4 H10 M22,4 H28 V10 M28,22 V28 H22 M10,28 H4 V22" />
-                <Path Stroke="{TemplateBinding Foreground}" StrokeThickness="1.8" StrokeLineJoin="Round"
-                      Data="M7,7 H14 V14 H7 Z M18,7 H25 V14 H18 Z M7,18 H14 V25 H7 Z M18,18 H25 V25 H18 Z" />
-                <Path Stroke="{DynamicResource ConsoleIconGreen}" StrokeThickness="3" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
-                      Data="M10,17 L15,22 24,12" />
+                <Path Stroke="{DynamicResource ConsoleIconBlue}" StrokeThickness="2" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                      Data="M4.5,10 V27.5 H22" />
+                <Path Stroke="{TemplateBinding Foreground}" StrokeThickness="1.9" StrokeLineJoin="Round"
+                      Data="M10,4.5 H27.5 V22 H10 Z" />
+                <Path Stroke="{DynamicResource ConsoleIconGreen}" StrokeThickness="2.8" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                      Data="M14.3,13.2 L17.8,16.8 L23.8,9.6" />
             </Canvas>
         </Viewbox>
     </ControlTemplate>

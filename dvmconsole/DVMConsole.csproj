@@ -40,6 +40,8 @@
     <None Remove="Assets\bg_main_hd_light.png" />
     <None Remove="Assets\channelmarker.png" />
     <None Remove="Assets\clearemerg.png" />
+    <None Remove="Assets\clearemerg_light.png" />
+    <None Remove="Assets\clearemerg_flash.png" />
     <None Remove="Assets\config.png" />
     <None Remove="Assets\connection.png" />
     <None Remove="Assets\history.png" />
@@ -59,6 +61,7 @@
     <None Remove="Assets\pageselect.png" />
     <None Remove="Assets\pttselect.png" />
     <None Remove="Assets\select.png" />
+    <None Remove="Assets\toneboard.png" />
     <None Remove="Assets\transmit_in_patch.png" />
     <None Remove="Assets\transmit_in_msel.png" />
     <None Remove="Assets\transmit_out_msel.png" />
@@ -173,6 +176,9 @@
     <Resource Include="Assets\select.png">
       <CopyToOutputDirectory>Never</CopyToOutputDirectory>
     </Resource>
+    <Resource Include="Assets\toneboard.png">
+      <CopyToOutputDirectory>Never</CopyToOutputDirectory>
+    </Resource>
   </ItemGroup>
 
  
@@ -198,6 +204,12 @@
       <CopyToOutputDirectory>Never</CopyToOutputDirectory>
     </Resource>
     <Resource Include="Assets\clearemerg.png">
+      <CopyToOutputDirectory>Never</CopyToOutputDirectory>
+    </Resource>
+    <Resource Include="Assets\clearemerg_light.png">
+      <CopyToOutputDirectory>Never</CopyToOutputDirectory>
+    </Resource>
+    <Resource Include="Assets\clearemerg_flash.png">
       <CopyToOutputDirectory>Never</CopyToOutputDirectory>
     </Resource>
     <Resource Include="Assets\connection.png">

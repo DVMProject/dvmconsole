@@ -8,7 +8,7 @@
         <DropShadowEffect ShadowDepth="1" BlurRadius="16" Color="#FF686767" Opacity="0.3" />
     </UserControl.Effect>
     <!-- green for a WAV alert tone; blue, with a square-wave mark, for a raw P25 capture (.imbe) -->
-    <Border BorderBrush="LightGray" BorderThickness="1,1,1,1" CornerRadius="8">
+    <Border x:Name="Card" BorderBrush="LightGray" BorderThickness="1,1,1,1" CornerRadius="8">
         <Border.Style>
             <Style TargetType="Border">
                 <Setter Property="Background" Value="#FF00BC48" />
@@ -19,7 +19,7 @@
                 </Style.Triggers>
             </Style>
         </Border.Style>
-        <Grid Margin="3,1,3,3" UseLayoutRounding="True" ToolTip="{Binding AlertFileName}">
+        <Grid x:Name="CardContent" Margin="3,1,3,3" UseLayoutRounding="True" ToolTip="{Binding AlertFileName}">
             <Grid.RowDefinitions>
                 <RowDefinition Height="21" />
                 <RowDefinition Height="*" />
@@ -55,8 +55,12 @@
                 </TextBlock>
             </DockPanel>
             <Button Grid.Row="1" Click="PlayAlert_Click" Style="{StaticResource ConsoleToolbarButton}"
-                    AutomationProperties.Name="{Binding AlertFileName}" ToolTip="{Binding AlertFileName}">
-                <Control Height="23" Width="26" Style="{StaticResource ConsoleToolbarIcon}" Template="{StaticResource ConsoleIcon.Alert}" />
+                    AutomationProperties.Name="{Binding AlertFileName}" ToolTip="{Binding ToolTip, ElementName=CardContent}">
+                <StackPanel Orientation="Horizontal">
+                    <Control x:Name="ActionIcon" Height="23" Width="26" Style="{StaticResource ConsoleToolbarIcon}" Template="{StaticResource ConsoleIcon.Alert}" />
+                    <TextBlock x:Name="PageType" Visibility="Collapsed" VerticalAlignment="Center" Margin="4,0,0,0"
+                               FontSize="11" FontWeight="Bold" Foreground="{DynamicResource ConsoleButtonForeground}" />
+                </StackPanel>
             </Button>
         </Grid>
     </Border>

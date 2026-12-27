@@ -45,6 +45,11 @@ namespace dvmconsole.Controls
         }
 
         /// <summary>
+        /// Whether the given input is holding PTT and the call has not timed out or been released.
+        /// </summary>
+        internal bool IsTransmittingFor(object source) => IsOperatorTransmitting && pttInputs.Contains(source);
+
+        /// <summary>
         /// Releases operator inputs immediately for deselection, reload, or shutdown.
         /// </summary>
         internal void ReleaseAllPttInputs()

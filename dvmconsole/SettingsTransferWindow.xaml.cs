@@ -80,12 +80,12 @@ namespace dvmconsole
             : "Load a codeplug before opening this window to limit a transfer to specific zone tabs.";
 
         private readonly SettingsManager settingsManager;
-        private readonly Func<Task> importedCallback;
+        private readonly Func<Codeplug, Task> importedCallback;
         private readonly Func<IEnumerable<string>, SettingsManager.SettingsTransferScope> zoneScopeFactory;
 
         public SettingsTransferWindow(
             SettingsManager settingsManager,
-            Func<Task> importedCallback,
+            Func<Codeplug, Task> importedCallback,
             IEnumerable<string> zoneNames = null,
             Func<IEnumerable<string>, SettingsManager.SettingsTransferScope> zoneScopeFactory = null)
         {
@@ -208,13 +208,20 @@ namespace dvmconsole
             {
                 IsEnabled = false;
                 SettingsManager.SettingsTransferScope zoneScope = GetSelectedZoneScope();
-                List<string> importedCategories = settingsManager.ImportSettingsTransfer(dialog.FileName, selectedCategories, zoneScope);
+                List<string> skippedPatches = new List<string>();
+                List<string> importedCategories = settingsManager.ImportSettingsTransfer(dialog.FileName, selectedCategories, zoneScope, skippedPatches, out Codeplug codeplug);
                 if (importedCallback != null)
-                    await importedCallback();
+                    await importedCallback(codeplug);
                 string scopeText = zoneScope?.HasScope == true
                     ? $" scoped to {zoneScope.ZoneNames.Count} zone tab(s)"
                     : string.Empty;
                 ShowStatus($"Imported{scopeText}: {string.Join(", ", importedCategories)}");
+                ShowSkippedPatches(skippedPatches);
+            }
+            catch (System.IO.InvalidDataException ex)
+            {
+                MessageBox.Show(this, $"Settings not imported. Unable to open the codeplug.\n\n{ex.Message}",
+                    "Codeplug Error", MessageBoxButton.OK, MessageBoxImage.Error);
             }
             catch (Exception ex)
             {
@@ -222,6 +229,18 @@ namespace dvmconsole
                 Log.StackTrace(ex, false);
             }
             finally { IsEnabled = true; }
+        }
+
+        private void ShowSkippedPatches(List<string> skippedPatches)
+        {
+            if (skippedPatches.Count == 0)
+                return;
+
+            MessageBox.Show(this,
+                "These patches were left unchanged because the imported patch has a different source or direction:\n\n- " +
+                string.Join("\n- ", skippedPatches) +
+                "\n\nTo replace a patch, select the zones of all its current members and import again.",
+                "Import Settings", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
 
         private void Close_Click(object sender, RoutedEventArgs e)
