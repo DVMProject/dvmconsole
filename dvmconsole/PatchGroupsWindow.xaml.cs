@@ -214,6 +214,8 @@ namespace dvmconsole
         /// <param name="contextKey"></param>
         public void SetMembershipContext(string contextKey)
         {
+            // Save an unfinished edit under the codeplug it was made in.
+            DeactivateAllContexts(commitChanges: true);
             membershipContextKey = contextKey ?? string.Empty;
         }
 
@@ -223,6 +225,20 @@ namespace dvmconsole
         /// <param name="patchGroups"></param>
         /// <param name="channels"></param>
         public void SetPatchGroups(IEnumerable<Codeplug.Group> patchGroups, IEnumerable<Codeplug.Channel> channels)
+        {
+            // Rebuilding the tabs changes the selected one, which would save the groups before they are all back.
+            patchGroupTabs.SelectionChanged -= PatchGroupTabs_SelectionChanged;
+            try
+            {
+                RebuildPatchGroups(patchGroups, channels);
+            }
+            finally
+            {
+                patchGroupTabs.SelectionChanged += PatchGroupTabs_SelectionChanged;
+            }
+        }
+
+        private void RebuildPatchGroups(IEnumerable<Codeplug.Group> patchGroups, IEnumerable<Codeplug.Channel> channels)
         {
             patchGroupTabs.Items.Clear();
             tabContexts.Clear();
