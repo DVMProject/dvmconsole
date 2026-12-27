@@ -74,7 +74,7 @@ If no green primary channel is selected, global PTT does nothing. This applies t
 
 ## PTT Keybinds
 
-Open **Settings > Keyboard Shortcuts > PTT Keybinds** to configure five single-key shortcuts:
+Open **Settings > PTT Keybinds** to configure five single-key shortcuts:
 
 - **1 / Green:** the existing Ctrl + left-click primary-resource selection.
 - **2 / Blue, 3 / Amber, 4 / Violet, 5 / Cyan:** one fixed codeplug resource per shortcut.
@@ -148,7 +148,7 @@ sound and clear that row's highlight; other rows keep their highlights. A page
 received after playback ends starts a new alert, which older rows cannot silence.
 
 This is automatic for each configured system. The alert is not transmitted or
-recorded by TAR. Use **Commands > Page Subscriber** on another Console to send
+recorded by TAR. Use **Radio > Page Subscriber** on another Console to send
 a page to that system's Console RID.
 
 Choose a specific system to send only through that FNE connection. **All Systems**
@@ -166,7 +166,7 @@ The debug log records the system and peer details for sent and received pages.
 
 # Hidden Zone Tabs
 
-Use **Settings > Tab Manager** to choose which codeplug zones appear across the top of the main console.
+Use **View > Tab Manager** to choose which codeplug zones appear across the top of the main console.
 
 Hidden zones are removed from the main tab strip and collected behind a **More** tab. The **More** tab lists hidden zones using their configured tab colors. Click a hidden zone in **More** to show that zone again.
 

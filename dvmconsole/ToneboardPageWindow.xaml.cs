@@ -73,7 +73,7 @@ namespace dvmconsole
             };
             Preset.SelectedIndex = -1;
             Hint.Text = !radio && Preset.Items.Count == 0
-                ? $"Save a preset under Commands > Tones > {kind} first."
+                ? $"Save a preset under Tones > {kind} first."
                 : radio ? "Example: 101, 102, 103. One click pages each radio once on the selected system."
                 : "One click sends the current preset to this resource only. The resource must be enabled.";
         }

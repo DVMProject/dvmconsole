@@ -70,7 +70,7 @@ systems:
 # Group memberships are assigned at runtime from the Groups window and persist in user settings.
 # Patch enabled/disabled state is separate from membership and is only restored when
 # "Retain Patch State on Startup" is enabled in the console Settings menu.
-# For mixed-mode testing, add P25, DMR, NXDN, and analog resources to these groups in View > Groups.
+# For mixed-mode testing, add P25, DMR, NXDN, and analog resources to these groups in Radio > Groups.
 # Enable the patch on only one console at a time to avoid forwarding loops.
 groups:
     # Textual name of the group and type ("patch" or "multiselect")

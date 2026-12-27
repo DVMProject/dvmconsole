@@ -39,6 +39,67 @@ On import, only the selected categories are replaced. The console reloads the cu
 
 # Settings Menu
 
+## Audio Settings
+
+Opens the Audio Settings window.
+
+See **Audio Settings** for details.
+
+## PTT Keybinds
+
+Configures five single-key PTT bindings. Green follows the Ctrl + left-click primary resource; blue, amber, violet, and cyan target fixed resources. Use **Click to Edit** and then click a resource card to assign a fixed target. Multiple bindings can be held at once. See [Console Operation](01-Console%20Operation.md) for selection and release behavior.
+
+## Console GPIO
+
+Select the USB controller's COM port, then select a relay and check the triggers that should turn it on. Any checked trigger activates the relay. Clear all triggers to leave it unused, or select **Disabled** as the COM port to turn off automatic relay control. **Save** stores these settings in the current Console profile.
+
+**Any TX** covers PTT, alerts, QCII, DTMF, and patch forwarding. **Transmit Error Popup** holds the relay while a transmit error dialog is open. **FNE Disconnected** stays on while any configured FNE is stopped or disconnected and clears when all are connected. **FNE Connection Change** pulses on each connect or disconnect.
+
+**Test relay** pulses the selected relay on the selected port, including unused relays. If the port is already active, Console resumes its assigned outputs after the pulse. **Test relays 1-8 on Console startup** runs the sequence once when the controller first connects after launch.
+
+The **Switch Inputs** tab configures six normally open switches on Arduino A0-A5
+to GND, using Console GPIO v2 firmware. All inputs default to **Disabled**. Available
+actions include momentary PTT bindings 1-5, acknowledge received pages, reconnect
+one/all FNEs, send a P25 page to an explicit system/RID, mute local RX, and cancel
+active outgoing tones. PTT never latches; reconnect interrupts calls. Local RX mute
+does not affect TAR, patch forwarding, or alert sounds, and can be cleared from
+the Radio menu. Input actions are suspended while this dialog is open.
+
+One-shot actions require release and another press, with a five-second cooldown
+per action shared across inputs. Holding a switch never repeats an action, and
+presses during cooldown are ignored, not queued. PTT and momentary RX mute are exempt.
+
+Release switches after startup, reconnect, or configuration changes before using
+them. Disconnecting the controller releases its PTT requests without releasing
+other PTT sources. Relay-only v1 firmware remains supported, without switch inputs.
+
+**Optional hardware:** See [DVMConsole - GPIO Relay & Light Tower](https://makerworld.com/en/models/3862581-dvmconsole-gpio-relay-light-tower#profileId-4469149) on MakerWorld for the printable enclosure files, bill of materials (BOM), and PDF build guide. Use **Test relay** to check each light before assigning triggers.
+
+## Clock Manager
+
+Opens the Clock Manager window.
+
+Clock Manager controls the optional clocks shown in the top-right toolbar area. Up to eight clocks can be enabled.
+
+Each clock has:
+
+- an enable/disable checkbox
+- a UTC offset, such as `UTC+00`, `UTC-05`, or `UTC+09`
+- a preset box color for visual grouping
+
+Clock Manager also controls the shared clock display format:
+
+- `Use 24-hour time`
+- `Show seconds`
+
+Clock settings are saved and restored on startup. Enabled clock slots, UTC offsets, colors, 12/24-hour mode, and seconds display are all sticky user preferences.
+
+## Talkgroup Audio Recorder Configuration
+
+Opens the TAR recording settings.
+
+See **Configurations > Talkgroup Audio Recorder** for recording and retention details.
+
 ## Toggle Push To Talk Mode
 
 When enabled, clicking PTT toggles transmit on or off.
@@ -87,66 +148,15 @@ Restored selected encrypted resources request keys after the relevant FNE connec
 
 When disabled, selected resources and per-resource volume do not come back sticky on startup.
 
-## Clock Manager
-
-Opens the Clock Manager window.
-
-Clock Manager controls the optional clocks shown in the top-right toolbar area. Up to eight clocks can be enabled.
-
-Each clock has:
-
-- an enable/disable checkbox
-- a UTC offset, such as `UTC+00`, `UTC-05`, or `UTC+09`
-- a preset box color for visual grouping
-
-Clock Manager also controls the shared clock display format:
-
-- `Use 24-hour time`
-- `Show seconds`
-
-Clock settings are saved and restored on startup. Enabled clock slots, UTC offsets, colors, 12/24-hour mode, and seconds display are all sticky user preferences.
-
-## Audio Settings
-
-Opens the Audio Settings window.
-
-See **Audio Settings** for details.
-
-## Console GPIO
-
-Select the USB controller's COM port, then select a relay and check the triggers that should turn it on. Any checked trigger activates the relay. Clear all triggers to leave it unused, or select **Disabled** as the COM port to turn off automatic relay control. **Save** stores these settings in the current Console profile.
-
-**Any TX** covers PTT, alerts, QCII, DTMF, and patch forwarding. **Transmit Error Popup** holds the relay while a transmit error dialog is open. **FNE Disconnected** stays on while any configured FNE is stopped or disconnected and clears when all are connected. **FNE Connection Change** pulses on each connect or disconnect.
-
-**Test relay** pulses the selected relay on the selected port, including unused relays. If the port is already active, Console resumes its assigned outputs after the pulse. **Test relays 1-8 on Console startup** runs the sequence once when the controller first connects after launch.
-
-The **Switch Inputs** tab configures six normally open switches on Arduino A0-A5
-to GND, using Console GPIO v2 firmware. All inputs default to **Disabled**. Available
-actions include momentary PTT bindings 1-5, acknowledge received pages, reconnect
-one/all FNEs, send a P25 page to an explicit system/RID, mute local RX, and cancel
-active outgoing tones. PTT never latches; reconnect interrupts calls. Local RX mute
-does not affect TAR, patch forwarding, or alert sounds, and can be cleared from
-the Settings menu. Input actions are suspended while this dialog is open.
-
-One-shot actions require release and another press, with a five-second cooldown
-per action shared across inputs. Holding a switch never repeats an action, and
-presses during cooldown are ignored, not queued. PTT and momentary RX mute are exempt.
-
-Release switches after startup, reconnect, or configuration changes before using
-them. Disconnecting the controller releases its PTT requests without releasing
-other PTT sources. Relay-only v1 firmware remains supported, without switch inputs.
-
-**Optional hardware:** See [DVMConsole - GPIO Relay & Light Tower](https://makerworld.com/en/models/3862581-dvmconsole-gpio-relay-light-tower#profileId-4469149) on MakerWorld for the printable enclosure files, bill of materials (BOM), and PDF build guide. Use **Test relay** to check each light before assigning triggers.
-
 ## Reset Settings
 
 Clears saved user settings.
 
 Use with care. This can remove saved window layout, widget positions, audio routing, selected channel state, and other preferences.
 
-## Select Widgets to Display
+---
 
-Controls whether major widget categories are shown.
+# View Menu
 
 ## Tab Manager
 
@@ -158,25 +168,9 @@ Hidden zones are moved behind the **More** tab. Their resources and web stream c
 
 At least one zone must remain visible.
 
-## Commands > Tones > Manage Custom Alert Tones
+## Select Widgets to Display
 
-Opens the Alert Tone Manager for custom WAV alert tones and timed announcements.
-
-## Keyboard Shortcuts > PTT Keybinds
-
-Configures five single-key PTT bindings. Green follows the Ctrl + left-click primary resource; blue, amber, violet, and cyan target fixed resources. Use **Click to Edit** and then click a resource card to assign a fixed target. Multiple bindings can be held at once. See [Console Operation](01-Console%20Operation.md) for selection and release behavior.
-
----
-
-# View Menu
-
-## Select User Background
-
-Chooses a custom background image for the main console.
-
-## Dark Mode
-
-Toggles the app theme. Dark mode is the default for new settings; your saved theme preference is restored on startup.
+Controls whether major widget categories are shown.
 
 ## Lock Widgets
 
@@ -192,21 +186,25 @@ To move frames and cards together, left-drag from empty space across the frame l
 
 Frames are saved by tab name in **Console Layout** and are included when transferring selected zone tabs. Tabs with the same name in different codeplugs share their frames in the same profile.
 
-## Reset Tab Layout
-
-Snaps channel cards back to a grid-style layout.
-
 ## Fit Channel Display to Window Size
 
 Resizes the channel display area to the current window.
+
+## Reset Tab Layout
+
+Snaps channel cards back to a grid-style layout.
 
 ## Snap Event History To Window
 
 Keeps the Event History window aligned next to the main console when shown.
 
-## Groups
+## Dark Mode
 
-Opens the Groups window.
+Toggles the app theme. Dark mode is the default for new settings; your saved theme preference is restored on startup.
+
+## Select User Background
+
+Chooses a custom background image for the main console.
 
 ## Always on Top
 
@@ -214,22 +212,23 @@ Keeps the console above other windows.
 
 ---
 
+# Radio Menu
+
+## Groups
+
+Opens the Groups window.
+
+---
+
+# Tones Menu
+
+## Manage Custom Alert Tones
+
+Opens the Alert Tone Manager for custom WAV alert tones and timed announcements.
+
+---
+
 # Tools Menu
-
-## Talkgroup Audio Recorder
-
-Open from:
-
-```
-Tools > Talkgroup Audio Recorder
-```
-
-Sub-items:
-
-- Viewer
-- Configuration
-
-See **Configurations > Talkgroup Audio Recorder** for TAR recording, retention, playback, filtering, and retention details.
 
 ## FNE Connection Manager
 
@@ -237,9 +236,19 @@ Opens manual connection controls for configured FNE systems.
 
 For systems configured with `syncRadioAliases: true`, **Sync Aliases** refreshes the FNE's RID alias list without restarting the connection. **RID Aliases** shows the sync status and alias count. Automatic refresh also runs after connecting; failures retain the previous list. See **Configurations > RID Aliases** for FNE and codeplug requirements.
 
+## Talkgroup Audio Recorder Viewer
+
+Opens saved TAR recordings.
+
+See **Configurations > Talkgroup Audio Recorder** for playback and filtering details.
+
 ---
 
 # Help Menu
+
+## Debug Logs
+
+Open **Help > Debug Logs** to view recent live Console and FNECore log output.
 
 ## Documentation
 
@@ -248,7 +257,3 @@ Opens this documentation viewer.
 ## About
 
 Shows version and project information.
-
-## Debug Logs
-
-Open **Help > Debug Logs** to view recent live Console and FNECore log output.
