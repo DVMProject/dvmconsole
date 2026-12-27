@@ -208,13 +208,15 @@ namespace dvmconsole
             {
                 IsEnabled = false;
                 SettingsManager.SettingsTransferScope zoneScope = GetSelectedZoneScope();
-                List<string> importedCategories = settingsManager.ImportSettingsTransfer(dialog.FileName, selectedCategories, zoneScope);
+                List<string> skippedPatches = new List<string>();
+                List<string> importedCategories = settingsManager.ImportSettingsTransfer(dialog.FileName, selectedCategories, zoneScope, skippedPatches);
                 if (importedCallback != null)
                     await importedCallback();
                 string scopeText = zoneScope?.HasScope == true
                     ? $" scoped to {zoneScope.ZoneNames.Count} zone tab(s)"
                     : string.Empty;
                 ShowStatus($"Imported{scopeText}: {string.Join(", ", importedCategories)}");
+                ShowSkippedPatches(skippedPatches);
             }
             catch (Exception ex)
             {
@@ -222,6 +224,18 @@ namespace dvmconsole
                 Log.StackTrace(ex, false);
             }
             finally { IsEnabled = true; }
+        }
+
+        private void ShowSkippedPatches(List<string> skippedPatches)
+        {
+            if (skippedPatches.Count == 0)
+                return;
+
+            MessageBox.Show(this,
+                "These patches were left unchanged because the imported patch has a different source or direction:\n\n- " +
+                string.Join("\n- ", skippedPatches) +
+                "\n\nTo replace a patch, select the zones of all its current members and import again.",
+                "Import Settings", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
 
         private void Close_Click(object sender, RoutedEventArgs e)

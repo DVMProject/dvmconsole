@@ -33,6 +33,8 @@ To share only part of a console layout, enable **Limit transfer to selected zone
 
 Global settings are intentionally skipped during a zone-scoped transfer so an imported file does not overwrite the other console's window size, global audio devices, clocks, keybinds, theme, startup behavior, or unrelated tabs.
 
+During a zone-scoped import, a patch is left unchanged if some of its current members are not selected and the imported patch has a different one-way source or direction. Console lists the patches it skipped. To replace one, select the zones of all its current members and import again.
+
 On import, only the selected categories are replaced. The console reloads the current codeplug/widgets after import so layout and routing changes take effect immediately.
 
 ---
