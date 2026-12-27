@@ -5,7 +5,7 @@ Patch groups and multi-select groups are managed from the Groups window.
 Open it from:
 
 ```
-View > Groups
+Radio > Groups
 ```
 
 Groups are defined in the codeplug. You assign members in the app.
@@ -102,7 +102,7 @@ Use multi-select when you want to key several resources together from the consol
 
 To edit a group:
 
-1. Open **View > Groups**.
+1. Open **Radio > Groups**.
 2. Select a patch or multi-select group tab.
 3. Click **Edit Members**.
 4. Drag resources from the main console into the group member list.

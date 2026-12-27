@@ -33,7 +33,7 @@ Busy, receiving, disabled, and RX-only resources are skipped. Turning hold off o
 Open from:
 
 ```
-Commands > Tones > Manage Custom Alert Tones
+Tones > Manage Custom Alert Tones
 ```
 
 The Alert Tone Manager lets you:
@@ -123,7 +123,7 @@ Use the confirmation prompt to avoid accidental removal.
 
 # Toneboard and Tab Assignment
 
-Open **View > Toneboard** or **Commands > Tones > Toneboard**. The board stays open while you use Console. Its bell buttons transmit to the same targets as the main window. They are not a local preview.
+Open **Tones > Toneboard**. The board stays open while you use Console. Its bell buttons transmit to the same targets as the main window. They are not a local preview.
 
 In **Manage Custom Alert Tones**, check one or more **Main tabs** or **Toneboard tabs** for each tone. For a board-only tone, clear the main tabs. To create a group, select a tone, enter a new tab name and click **Add to selected tone**. Only tabs with tones appear on the board.
 

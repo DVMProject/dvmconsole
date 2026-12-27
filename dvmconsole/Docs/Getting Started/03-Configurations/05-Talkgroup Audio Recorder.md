@@ -11,8 +11,8 @@ TAR records selected talkgroups to local `.wav` files and stores a matching `.js
 Open TAR from:
 
 ```
-Tools > Talkgroup Audio Recorder > Viewer
-Tools > Talkgroup Audio Recorder > Configuration
+Tools > Talkgroup Audio Recorder Viewer
+Settings > Talkgroup Audio Recorder Configuration
 ```
 
 Use **Viewer** to review and play recordings.
@@ -56,7 +56,7 @@ Documents\DVMConsole\TAR
 You can change this in:
 
 ```
-Tools > Talkgroup Audio Recorder > Configuration
+Settings > Talkgroup Audio Recorder Configuration
 ```
 
 If the folder does not exist, the console creates it when TAR settings are saved.

@@ -41,7 +41,7 @@ Zones become tabs across the top of the main console.
 
 Use zones to group resources by dispatch area, agency, site, or operational role.
 
-Zones can also be hidden from the main tab strip with **Settings > Tab Manager**. Hidden zones are collected behind a **More** tab and their resources stay off until the zone is shown again.
+Zones can also be hidden from the main tab strip with **View > Tab Manager**. Hidden zones are collected behind a **More** tab and their resources stay off until the zone is shown again.
 
 ## Resources
 
@@ -79,7 +79,7 @@ The main console contains resource cards, system status widgets, toolbar buttons
 Open from:
 
 ```
-View > Groups
+Radio > Groups
 ```
 
 Used to edit patch and multi-select memberships, enable or disable patch groups, and use group PTT.
@@ -99,7 +99,7 @@ Used to select the global microphone input, master output device, per-resource o
 Open from:
 
 ```
-Settings > Tab Manager
+View > Tab Manager
 ```
 
 Used to choose which codeplug zones are shown across the top of the main console. Hidden zones retain saved layout and configuration, but their resources and web stream chips are not active while hidden.
@@ -109,7 +109,7 @@ Used to choose which codeplug zones are shown across the top of the main console
 Open from:
 
 ```
-Commands > Tones > Manage Custom Alert Tones
+Tones > Manage Custom Alert Tones
 ```
 
 Used to add, rename, delete, replace, assign custom alert tones to tabs, and schedule timed announcements.
@@ -119,7 +119,8 @@ Used to add, rename, delete, replace, assign custom alert tones to tabs, and sch
 Open from:
 
 ```
-Tools > Talkgroup Audio Recorder
+Tools > Talkgroup Audio Recorder Viewer
+Settings > Talkgroup Audio Recorder Configuration
 ```
 
 Used to configure per-talkgroup recording, review saved recordings, filter results, and manage TAR playback or deletion.
