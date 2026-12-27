@@ -2895,6 +2895,8 @@ namespace dvmconsole
             {
                 EndTarRxRecordingFromChannelState(system, config, channel, status, endTime);
                 patchManager.HandleCallEnd(system.Name, config.Tgid, channel.RxStreamId);
+                // The next call may reuse this stream ID and must warn again.
+                patchForwardWarnings.Remove(BuildPatchTargetKey(system.Name, config.Tgid));
             }
             ClearReceiveState(channel, status);
             if (ownsOutput)
@@ -2927,7 +2929,10 @@ namespace dvmconsole
             EndTarRxRecordingFromChannelState(system, cpgChannel, channel, slotStatus, DateTime.Now);
             ClearReceiveState(channel, slotStatus);
             if (ownsOutput)
+            {
+                patchForwardWarnings.Remove(BuildPatchTargetKey(channel.ResourceSystemName, channel.DstId));
                 audioManager.StopTalkgroupStream(channel.AudioOutputKey);
+            }
             UpdateTabAudioIndicatorForChannel(channel);
         }
 
@@ -7851,8 +7856,9 @@ namespace dvmconsole
         }
 
         /// <summary>
-        /// Destinations the operator was already warned about, by inbound resource and its current stream. Kept
-        /// outside the patch manager's source state, which can go stale while a warning is open. UI thread only.
+        /// Destinations the operator was already warned about, by inbound resource and its current stream. Cleared
+        /// when the inbound call ends. Kept outside the patch manager's source state, which can go stale while a
+        /// warning is open. UI thread only.
         /// </summary>
         private readonly Dictionary<string, (uint StreamId, HashSet<string> Targets)> patchForwardWarnings = new();
 
