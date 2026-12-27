@@ -111,7 +111,7 @@ namespace dvmconsole
             public uint StreamId { get; }
         }
 
-        private readonly Func<string, string, uint, uint> beginForward;
+        private readonly Func<string, string, uint, string, uint, uint> beginForward;
         private readonly Action<string, string, uint, uint> endForward;
         private readonly Action<string, string, byte[], uint, uint> sendForwardAudio;
         private readonly Func<string, string, uint> getFallbackSourceId;
@@ -131,7 +131,9 @@ namespace dvmconsole
         /// <summary>
         /// Initializes a new instance of the <see cref="PatchManager"/> class.
         /// </summary>
-        /// <param name="beginForward">Acquires a fresh outbound stream, or returns zero on failure.
+        /// <param name="beginForward">Receives system, talkgroup, outbound source ID, inbound source key and inbound
+        /// stream ID. Acquires a fresh outbound stream, or returns zero on failure; failures are retried on every
+        /// inbound audio frame, and the inbound key and stream identify the call being retried.
         /// The callback must roll back any partial acquisition before throwing.</param>
         /// <param name="endForward">Releases only the matching outbound stream, including local cleanup
         /// when sending the terminator fails.</param>
@@ -139,7 +141,7 @@ namespace dvmconsole
         /// The callback must reject audio if the destination no longer owns that stream.</param>
         /// <param name="getFallbackSourceId"></param>
         public PatchManager(
-            Func<string, string, uint, uint> beginForward,
+            Func<string, string, uint, string, uint, uint> beginForward,
             Action<string, string, uint, uint> endForward,
             Action<string, string, byte[], uint, uint> sendForwardAudio,
             Func<string, string, uint> getFallbackSourceId)
@@ -498,7 +500,8 @@ namespace dvmconsole
                             continue;
                     }
 
-                    uint streamId = beginForward(start.Member.SystemName, start.Member.Tgid, outboundSourceId);
+                    uint streamId = beginForward(start.Member.SystemName, start.Member.Tgid, outboundSourceId,
+                        start.Source.SourceKey, start.Source.StreamId);
                     if (streamId == 0)
                         continue;
 

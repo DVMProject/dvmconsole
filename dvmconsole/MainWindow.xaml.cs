@@ -349,7 +349,10 @@ namespace dvmconsole
             tarManager = new TarManager(settingsManager);
             InitializeKeyboardShortcuts();
             callHistoryWindow = new CallHistoryWindow(settingsManager, CallHistoryWindow.MAX_CALL_HISTORY, eventHistoryMode: true);
-            patchGroupsWindow = new PatchGroupsWindow(settingsManager, ResolvePatchTalkgroupState);
+            patchGroupsWindow = new PatchGroupsWindow(settingsManager, ResolvePatchTalkgroupState)
+            {
+                MemberVisibleResolver = member => IsPatchMemberVisible(member, GetHiddenResourceZoneSet())
+            };
             patchGroupsWindow.MembershipsCommitted += PatchGroupsWindow_MembershipsCommitted;
             patchGroupsWindow.GroupModesCommitted += PatchGroupsWindow_GroupModesCommitted;
             patchGroupsWindow.GroupEnabledStatesCommitted += PatchGroupsWindow_GroupEnabledStatesCommitted;
@@ -1765,6 +1768,10 @@ namespace dvmconsole
             if (defaultTab != null)
                 elementToTabMap[playbackChannelBox] = defaultTab;
 
+            // Hiding or showing a tab changes which patch members, and which one-way sources, are usable.
+            patchManager.ApplyMemberships(FilterPatchMemberships(currentPatchMemberships, patchGroupEnabledStates), patchGroupModes);
+            PublishActiveGroups(publishImmediately: false, reason: "resource tabs rebuilt");
+            patchGroupsWindow.RefreshTheme();
             UpdatePatchMemberIndicators(FilterPatchMemberships(currentPatchMemberships), patchGroupEnabledStates);
             UpdateMultiSelectIndicators(FilterMultiSelectMemberships(currentPatchMemberships));
             UpdateTarIndicators();
@@ -2888,6 +2895,8 @@ namespace dvmconsole
             {
                 EndTarRxRecordingFromChannelState(system, config, channel, status, endTime);
                 patchManager.HandleCallEnd(system.Name, config.Tgid, channel.RxStreamId);
+                // The next call may reuse this stream ID and must warn again.
+                patchForwardWarnings.Remove(BuildPatchTargetKey(system.Name, config.Tgid));
             }
             ClearReceiveState(channel, status);
             if (ownsOutput)
@@ -2920,7 +2929,10 @@ namespace dvmconsole
             EndTarRxRecordingFromChannelState(system, cpgChannel, channel, slotStatus, DateTime.Now);
             ClearReceiveState(channel, slotStatus);
             if (ownsOutput)
+            {
+                patchForwardWarnings.Remove(BuildPatchTargetKey(channel.ResourceSystemName, channel.DstId));
                 audioManager.StopTalkgroupStream(channel.AudioOutputKey);
+            }
             UpdateTabAudioIndicatorForChannel(channel);
         }
 
@@ -7358,6 +7370,8 @@ namespace dvmconsole
                     continue;
                 if (enabledStates != null && (!enabledStates.TryGetValue(kvp.Key, out bool isEnabled) || !isEnabled))
                     continue;
+                if (enabledStates != null && IsOneWaySourceUnavailable(kvp.Key, kvp.Value, hiddenZoneNames))
+                    continue;
 
                 List<SettingsManager.PatchTalkgroupMember> visibleMembers = (kvp.Value ?? new List<SettingsManager.PatchTalkgroupMember>())
                     .Where(member => IsPatchMemberVisible(member, hiddenZoneNames))
@@ -7367,6 +7381,16 @@ namespace dvmconsole
             }
 
             return filtered;
+        }
+
+        /// <summary>
+        /// Determines whether a one-way patch must stay idle because its member 1 is hidden or not in the codeplug.
+        /// Dropping only that member would make the next one the source and forward the wrong channel.
+        /// </summary>
+        private bool IsOneWaySourceUnavailable(string groupName, List<SettingsManager.PatchTalkgroupMember> members, HashSet<string> hiddenZoneNames)
+        {
+            return patchGroupModes != null && patchGroupModes.TryGetValue(groupName, out bool oneWay) && oneWay &&
+                members?.Count > 0 && !IsPatchMemberVisible(members[0], hiddenZoneNames);
         }
 
         private bool IsPatchMemberVisible(SettingsManager.PatchTalkgroupMember member, HashSet<string> hiddenZoneNames)
@@ -7832,9 +7856,16 @@ namespace dvmconsole
         }
 
         /// <summary>
+        /// Destinations the operator was already warned about, by inbound resource and its current stream. Cleared
+        /// when the inbound call ends. Kept outside the patch manager's source state, which can go stale while a
+        /// warning is open. UI thread only.
+        /// </summary>
+        private readonly Dictionary<string, (uint StreamId, HashSet<string> Targets)> patchForwardWarnings = new();
+
+        /// <summary>
         /// Starts an outbound patch forward call to destination member.
         /// </summary>
-        private uint BeginPatchForward(string systemName, string tgid, uint sourceId)
+        private uint BeginPatchForward(string systemName, string tgid, uint sourceId, string inboundKey, uint inboundStreamId)
         {
             if (!TryResolvePatchEndpoint(systemName, tgid, out ChannelBox channelBox, out Codeplug.Channel cpgChannel, out Codeplug.System system, out PeerSystem fne))
             {
@@ -7867,9 +7898,16 @@ namespace dvmconsole
                 return 0;
             }
 
-            if (!ValidateTalkgroupAvailability(fne, cpgChannel, channelBox))
+            // A blocked destination is retried on every audio frame, so warn only once per inbound call.
+            if (!patchForwardWarnings.TryGetValue(inboundKey, out var warned) || warned.StreamId != inboundStreamId)
+                patchForwardWarnings[inboundKey] = warned = (inboundStreamId, new HashSet<string>());
+            string targetKey = BuildPatchTargetKey(systemName, tgid);
+            if (!ValidateTalkgroupAvailability(fne, cpgChannel, channelBox, showWarning: false))
             {
                 Log.WriteWarning($"Patch forward target blocked: {channelBox.ChannelName} ({systemName} TG {tgid}) is unavailable on the FNE.");
+                // Open the popup after this frame; waiting for it here holds up the inbound call until it times out.
+                if (warned.Targets.Add(targetKey))
+                    Dispatcher.BeginInvoke(() => ValidateTalkgroupAvailability(fne, cpgChannel, channelBox, showWarning: true));
                 return 0;
             }
 
@@ -7912,12 +7950,12 @@ namespace dvmconsole
         /// <summary>
         /// UI-thread wrapper for patch forward call starts.
         /// </summary>
-        private uint BeginPatchForwardOnUiThread(string systemName, string tgid, uint sourceId)
+        private uint BeginPatchForwardOnUiThread(string systemName, string tgid, uint sourceId, string inboundKey, uint inboundStreamId)
         {
             if (Dispatcher.CheckAccess())
-                return BeginPatchForward(systemName, tgid, sourceId);
+                return BeginPatchForward(systemName, tgid, sourceId, inboundKey, inboundStreamId);
 
-            return Dispatcher.Invoke(() => BeginPatchForward(systemName, tgid, sourceId));
+            return Dispatcher.Invoke(() => BeginPatchForward(systemName, tgid, sourceId, inboundKey, inboundStreamId));
         }
 
         /// <summary>

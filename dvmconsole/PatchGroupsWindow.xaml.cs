@@ -42,6 +42,11 @@ namespace dvmconsole
             public List<SettingsManager.PatchTalkgroupMember> Members { get; set; } = new List<SettingsManager.PatchTalkgroupMember>();
         }
 
+        /// <summary>
+        /// Determines whether a member's card is on at least one visible resource tab.
+        /// </summary>
+        internal Func<SettingsManager.PatchTalkgroupMember, bool> MemberVisibleResolver { get; set; }
+
         public event Action<Dictionary<string, List<SettingsManager.PatchTalkgroupMember>>> MembershipsCommitted;
         public event Action<Dictionary<string, bool>> GroupModesCommitted;
         public event Action<Dictionary<string, bool>> GroupEnabledStatesCommitted;
@@ -94,6 +99,11 @@ namespace dvmconsole
             public TextBlock StatusText { get; set; }
             public ListBox TalkgroupListBox { get; set; }
             public List<ChannelIdentity> Members { get; set; } = new List<ChannelIdentity>();
+            /// <summary>
+            /// Saved member 1 that the loaded codeplug no longer has. It keeps its place so the next member
+            /// does not silently become the source of a one-way patch.
+            /// </summary>
+            public ChannelIdentity MissingSource { get; set; }
             public bool IsEditing { get; set; }
             public bool IsPttActive { get; set; }
             public bool IsPttTimedOut { get; set; }
@@ -128,6 +138,7 @@ namespace dvmconsole
         private static readonly Brush LIST_BACKGROUND_DARK = new SolidColorBrush(Color.FromRgb(0x28, 0x28, 0x28));
         private static readonly Brush LIST_BACKGROUND_LIGHT = new SolidColorBrush(Color.FromRgb(0xFF, 0xFF, 0xFF));
         private static readonly Brush LIST_BORDER_DARK = Brushes.DimGray;
+        private static readonly Brush SOURCE_PROBLEM_BRUSH = new SolidColorBrush(Color.FromRgb(0xE0, 0x7A, 0x1F));
         private static readonly Brush LIST_BORDER_LIGHT = new SolidColorBrush(Color.FromRgb(0xB8, 0xB8, 0xB8));
 
         private readonly SettingsManager settingsManager;
@@ -158,15 +169,21 @@ namespace dvmconsole
         /// </summary>
         public Dictionary<string, List<SettingsManager.PatchTalkgroupMember>> GetCurrentMemberships()
         {
-            return CloneMemberships(tabContexts.ToDictionary(
-                kvp => kvp.Key,
-                kvp => kvp.Value.Members
-                    .Select(m => new SettingsManager.PatchTalkgroupMember
-                    {
-                        SystemName = m.SystemName,
-                        Tgid = m.Tgid
-                    })
-                    .ToList()));
+            return tabContexts.ToDictionary(kvp => kvp.Key, kvp => BuildSavedMembers(kvp.Value));
+        }
+
+        /// <summary>
+        /// Builds the saved member list for a group, keeping a missing one-way source in first place.
+        /// </summary>
+        private static List<SettingsManager.PatchTalkgroupMember> BuildSavedMembers(PatchTabContext context)
+        {
+            return (context.MissingSource == null ? context.Members : context.Members.Prepend(context.MissingSource))
+                .Select(m => new SettingsManager.PatchTalkgroupMember
+                {
+                    SystemName = m.SystemName,
+                    Tgid = m.Tgid
+                })
+                .ToList();
         }
 
         /// <summary>
@@ -469,6 +486,14 @@ namespace dvmconsole
 
                 if (persistedMemberships.TryGetValue(context.GroupName, out List<SettingsManager.PatchTalkgroupMember> savedMembers))
                 {
+                    SettingsManager.PatchTalkgroupMember savedSource = savedMembers.FirstOrDefault();
+                    if (!isMultiSelect && !string.IsNullOrWhiteSpace(savedSource?.SystemName) && !string.IsNullOrWhiteSpace(savedSource.Tgid))
+                    {
+                        ChannelIdentity source = BuildIdentity(savedSource.SystemName, savedSource.Tgid);
+                        if (!validChannelsByKey.ContainsKey(source.Key))
+                            context.MissingSource = source;
+                    }
+
                     context.Members = savedMembers
                         .Select(m => BuildIdentity(m.SystemName, m.Tgid))
                         .Where(m => validChannelsByKey.ContainsKey(m.Key))
@@ -762,6 +787,9 @@ namespace dvmconsole
             context.TalkgroupListBox.Items.Clear();
             UpdateContextVisualState(context);
 
+            if (context.MissingSource != null)
+                context.TalkgroupListBox.Items.Add(BuildMissingSourceItem(context));
+
             if (context.Members.Count == 0)
             {
                 context.TalkgroupListBox.Items.Add(new ListBoxItem
@@ -855,6 +883,67 @@ namespace dvmconsole
         }
 
         /// <summary>
+        /// Builds the row for a saved member 1 that is not in the loaded codeplug.
+        /// </summary>
+        private ListBoxItem BuildMissingSourceItem(PatchTabContext context)
+        {
+            Button removeButton = new Button
+            {
+                Content = "Remove",
+                MinWidth = 70,
+                Height = 24,
+                Padding = new Thickness(8, 0, 8, 0),
+                Background = ButtonIdleBackground,
+                Foreground = InfoTextBrush,
+                BorderBrush = GetAccentBrush(context),
+                BorderThickness = new Thickness(1),
+                Visibility = context.IsEditing ? Visibility.Visible : Visibility.Collapsed,
+                ToolTip = "Remove the missing member. The next member becomes member 1."
+            };
+            removeButton.Click += (s, e) =>
+            {
+                if (!context.IsEditing)
+                    return;
+                context.MissingSource = null;
+                RebuildTalkgroupList(context);
+            };
+
+            DockPanel row = new DockPanel();
+            DockPanel.SetDock(removeButton, Dock.Right);
+            row.Children.Add(removeButton);
+            row.Children.Add(new TextBlock
+            {
+                Text = $"TG {context.MissingSource.Tgid} ({context.MissingSource.SystemName}) - not in this codeplug",
+                Foreground = MutedTextBrush,
+                FontStyle = FontStyles.Italic,
+                VerticalAlignment = VerticalAlignment.Center,
+                TextTrimming = TextTrimming.CharacterEllipsis
+            });
+            return new ListBoxItem { Content = row, HorizontalContentAlignment = HorizontalAlignment.Stretch };
+        }
+
+        /// <summary>
+        /// Explains why a one-way patch cannot forward, or returns null when its source is usable.
+        /// </summary>
+        private string GetOneWaySourceProblem(PatchTabContext context)
+        {
+            if (!context.IsOneWay)
+                return null;
+            if (context.MissingSource != null)
+                return $"Nothing is being forwarded: member 1 (TG {context.MissingSource.Tgid} on {context.MissingSource.SystemName}) is not in this codeplug. " +
+                    "Remove it with Edit Members to use the next member as the source.";
+
+            ChannelIdentity source = context.Members.FirstOrDefault();
+            if (source == null || MemberVisibleResolver == null || MemberVisibleResolver(new SettingsManager.PatchTalkgroupMember
+                {
+                    SystemName = source.SystemName,
+                    Tgid = source.Tgid
+                }))
+                return null;
+            return $"Nothing is being forwarded: member 1 ({source.ChannelName}) is on a hidden tab. Show its tab to use it as the source.";
+        }
+
+        /// <summary>
         /// Removes a member from the patch group.
         /// </summary>
         /// <param name="context"></param>
@@ -911,13 +1000,7 @@ namespace dvmconsole
             Dictionary<string, List<SettingsManager.PatchTalkgroupMember>> memberships = new Dictionary<string, List<SettingsManager.PatchTalkgroupMember>>();
             foreach (PatchTabContext context in tabContexts.Values)
             {
-                memberships[context.GroupName] = context.Members
-                    .Select(m => new SettingsManager.PatchTalkgroupMember
-                    {
-                        SystemName = m.SystemName,
-                        Tgid = m.Tgid
-                    })
-                    .ToList();
+                memberships[context.GroupName] = BuildSavedMembers(context);
             }
 
             if (MembershipsEqual(lastPersistedMemberships, memberships))
@@ -994,11 +1077,11 @@ namespace dvmconsole
                 if (!right.TryGetValue(kvp.Key, out List<SettingsManager.PatchTalkgroupMember> rightMembers))
                     return false;
 
-                HashSet<string> leftSet = new HashSet<string>((kvp.Value ?? new List<SettingsManager.PatchTalkgroupMember>())
-                    .Select(m => BuildIdentityKey(m.SystemName, m.Tgid)));
-                HashSet<string> rightSet = new HashSet<string>((rightMembers ?? new List<SettingsManager.PatchTalkgroupMember>())
-                    .Select(m => BuildIdentityKey(m.SystemName, m.Tgid)));
-                if (!leftSet.SetEquals(rightSet))
+                // Order counts: member 1 is the source of a one-way patch.
+                if (!(kvp.Value ?? new List<SettingsManager.PatchTalkgroupMember>())
+                    .Select(m => BuildIdentityKey(m.SystemName, m.Tgid))
+                    .SequenceEqual((rightMembers ?? new List<SettingsManager.PatchTalkgroupMember>())
+                        .Select(m => BuildIdentityKey(m.SystemName, m.Tgid))))
                     return false;
             }
 
@@ -1213,8 +1296,10 @@ namespace dvmconsole
 
             if (context.MemberOrderHint != null)
             {
+                string sourceProblem = GetOneWaySourceProblem(context);
                 context.MemberOrderHint.Visibility = context.IsOneWay ? Visibility.Visible : Visibility.Collapsed;
-                context.MemberOrderHint.Foreground = MutedTextBrush;
+                context.MemberOrderHint.Text = sourceProblem ?? "Member Order: 1 = Source, 2+ = Destinations";
+                context.MemberOrderHint.Foreground = sourceProblem == null ? MutedTextBrush : SOURCE_PROBLEM_BRUSH;
             }
 
             if (context.OneWayToggle != null)

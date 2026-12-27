@@ -84,6 +84,8 @@ Members 2+ = Destinations
 
 If the wrong member is acting as the source, remove and re-add members in the desired order.
 
+Only member 1 is ever the source. If it is on a hidden tab, or is not in the open codeplug, the patch forwards nothing until it is back or you choose another source. The Groups window says why. To use the next member as the source when member 1 is not in the codeplug, click **Edit Members** and remove the missing member.
+
 ---
 
 # Multi-Select Groups

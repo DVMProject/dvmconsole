@@ -1123,6 +1123,16 @@ namespace dvmconsole
 
         public List<string> ImportSettingsTransfer(string filePath, IEnumerable<string> categoryIds, SettingsTransferScope scope)
         {
+            return ImportSettingsTransfer(filePath, categoryIds, scope, null);
+        }
+
+        /// <summary>
+        /// Imports the selected categories, adding the name of each patch left unchanged by a source conflict to
+        /// <paramref name="skippedPatches"/>.
+        /// </summary>
+        public List<string> ImportSettingsTransfer(string filePath, IEnumerable<string> categoryIds, SettingsTransferScope scope,
+            ICollection<string> skippedPatches)
+        {
             if (string.IsNullOrWhiteSpace(filePath))
                 throw new ArgumentException("Import path is required.", nameof(filePath));
             if (!File.Exists(filePath))
@@ -1157,12 +1167,34 @@ namespace dvmconsole
                 // Conversion and normalization operate on a detached snapshot, never on live settings.
                 SettingsManager candidate = CreateSnapshot();
                 Dictionary<string, HashSet<string>> patchGroups = null;
+                Dictionary<string, Dictionary<string, bool>> importedPatchModes = null;
                 if (scopedTransfer && selectedCategories.Any(category => category.Id == "groups"))
                 {
                     var memberships = transferFile.Settings.TryGetValue(nameof(PatchGroupMemberships), StringComparison.OrdinalIgnoreCase, out JToken membershipToken)
                         ? membershipToken.ToObject<Dictionary<string, Dictionary<string, List<PatchTalkgroupMember>>>>()
                         : candidate.PatchGroupMemberships;
-                    patchGroups = GetPatchGroupNames(FilterPatchGroupMembershipsByScope(memberships, BuildScopeSet(normalizedScope.ChannelResourceKeys)));
+                    if (transferFile.Settings.TryGetValue(nameof(PatchGroupModes), StringComparison.OrdinalIgnoreCase, out JToken modesToken))
+                        importedPatchModes = modesToken.ToObject<Dictionary<string, Dictionary<string, bool>>>();
+
+                    HashSet<string> patchResourceKeys = BuildScopeSet(normalizedScope.ChannelResourceKeys);
+                    var importedGroups = FilterPatchGroupMembershipsByScope(memberships, patchResourceKeys,
+                        (context, group) => GetPatchGroupMode(importedPatchModes, context, group) ??
+                            GetPatchGroupMode(candidate.PatchGroupModes, context, group) ?? false);
+                    patchGroups = GetPatchGroupNames(importedGroups);
+                    foreach (var context in importedGroups)
+                    {
+                        foreach (var group in context.Value)
+                        {
+                            if (!HasPatchSourceConflict(candidate.PatchGroupMemberships, candidate.PatchGroupModes, importedPatchModes,
+                                context.Key, group.Key, group.Value, patchResourceKeys))
+                                continue;
+
+                            // Its mode and enabled state stay as they are too.
+                            patchGroups[context.Key].Remove(group.Key.Trim());
+                            skippedPatches?.Add(group.Key);
+                            Log.WriteWarning($"Patch \"{group.Key}\" was not imported. Its source or direction differs from the existing patch, which has members that were not selected.");
+                        }
+                    }
                 }
                 if (scopedTransfer && selectedCategories.Any(category => category.Id == "alerts") &&
                     transferFile.Settings.TryGetValue(nameof(AlertToneSchedules), StringComparison.OrdinalIgnoreCase, out JToken schedulesToken))
@@ -1187,7 +1219,7 @@ namespace dvmconsole
 
                     object value = ConvertSettingsTransferToken(token, property.PropertyType);
                     if (scopedTransfer)
-                        candidate.ApplyScopedSettingsTransferValue(propertyName, value, normalizedScope, patchGroups);
+                        candidate.ApplyScopedSettingsTransferValue(propertyName, value, normalizedScope, patchGroups, importedPatchModes);
                     else
                         property.SetValue(candidate, value);
                 }
@@ -1260,7 +1292,7 @@ namespace dvmconsole
         }
 
         private bool TryCreateScopedSettingsTransferValue(string propertyName, object sourceValue, SettingsTransferScope scope, out object scopedValue,
-            Dictionary<string, HashSet<string>> patchGroups = null)
+            Dictionary<string, HashSet<string>> patchGroups = null, Dictionary<string, Dictionary<string, bool>> importedPatchModes = null)
         {
             scopedValue = null;
             scope = NormalizeSettingsTransferScope(scope);
@@ -1328,7 +1360,9 @@ namespace dvmconsole
                 case nameof(PatchGroupMemberships):
                     scopedValue = FilterPatchGroupMembershipsByScope(
                         sourceValue as Dictionary<string, Dictionary<string, List<PatchTalkgroupMember>>>,
-                        channelResourceKeys);
+                        channelResourceKeys,
+                        (context, group) => GetPatchGroupMode(importedPatchModes, context, group) ??
+                            GetPatchGroupMode(PatchGroupModes, context, group) ?? false);
                     return true;
                 case nameof(PatchGroupModes):
                     scopedValue = FilterNestedBoolDictionaryByGroupNames(
@@ -1346,9 +1380,9 @@ namespace dvmconsole
         }
 
         private void ApplyScopedSettingsTransferValue(string propertyName, object importedValue, SettingsTransferScope scope,
-            Dictionary<string, HashSet<string>> patchGroups = null)
+            Dictionary<string, HashSet<string>> patchGroups = null, Dictionary<string, Dictionary<string, bool>> importedPatchModes = null)
         {
-            if (!TryCreateScopedSettingsTransferValue(propertyName, importedValue, scope, out object scopedValue, patchGroups))
+            if (!TryCreateScopedSettingsTransferValue(propertyName, importedValue, scope, out object scopedValue, patchGroups, importedPatchModes))
                 return;
 
             scope = NormalizeSettingsTransferScope(scope);
@@ -1415,7 +1449,9 @@ namespace dvmconsole
                     PatchGroupMemberships = MergePatchGroupMembershipsByScope(
                         PatchGroupMemberships,
                         scopedValue as Dictionary<string, Dictionary<string, List<PatchTalkgroupMember>>>,
-                        channelResourceKeys);
+                        channelResourceKeys,
+                        PatchGroupModes,
+                        importedPatchModes);
                     break;
                 case nameof(PatchGroupModes):
                     PatchGroupModes = MergeNestedBoolDictionaryByGroupNames(
@@ -1699,9 +1735,33 @@ namespace dvmconsole
                 .ToDictionary(context => context.Key, context => BuildScopeSet(context.Value?.Keys), StringComparer.OrdinalIgnoreCase);
         }
 
+        /// <summary>
+        /// Gets the saved one-way mode of a patch group, or null when none is saved.
+        /// </summary>
+        private static bool? GetPatchGroupMode(Dictionary<string, Dictionary<string, bool>> modes, string contextKey, string groupName)
+        {
+            foreach (KeyValuePair<string, Dictionary<string, bool>> context in modes ?? new Dictionary<string, Dictionary<string, bool>>())
+            {
+                if (!string.Equals(context.Key, contextKey, StringComparison.OrdinalIgnoreCase))
+                    continue;
+                foreach (KeyValuePair<string, bool> group in context.Value ?? new Dictionary<string, bool>())
+                {
+                    if (string.Equals(group.Key?.Trim(), groupName?.Trim(), StringComparison.OrdinalIgnoreCase))
+                        return group.Value;
+                }
+            }
+
+            return null;
+        }
+
+        /// <summary>
+        /// Filters patch memberships down to the selected resources. A one-way group also keeps its member 1 when
+        /// that is not selected; dropping it would make the next member the source.
+        /// </summary>
         private static Dictionary<string, Dictionary<string, List<PatchTalkgroupMember>>> FilterPatchGroupMembershipsByScope(
             Dictionary<string, Dictionary<string, List<PatchTalkgroupMember>>> source,
-            HashSet<string> channelResourceKeys)
+            HashSet<string> channelResourceKeys,
+            Func<string, string, bool> isOneWay = null)
         {
             Dictionary<string, Dictionary<string, List<PatchTalkgroupMember>>> filtered =
                 new Dictionary<string, Dictionary<string, List<PatchTalkgroupMember>>>(StringComparer.OrdinalIgnoreCase);
@@ -1711,8 +1771,14 @@ namespace dvmconsole
                 Dictionary<string, List<PatchTalkgroupMember>> scopedGroups = new Dictionary<string, List<PatchTalkgroupMember>>(StringComparer.OrdinalIgnoreCase);
                 foreach (KeyValuePair<string, List<PatchTalkgroupMember>> group in context.Value ?? new Dictionary<string, List<PatchTalkgroupMember>>())
                 {
-                    List<PatchTalkgroupMember> scopedMembers = (group.Value ?? new List<PatchTalkgroupMember>())
-                        .Where(member => IsPatchMemberInScope(member, channelResourceKeys))
+                    List<PatchTalkgroupMember> members = group.Value ?? new List<PatchTalkgroupMember>();
+                    if (!members.Any(member => IsPatchMemberInScope(member, channelResourceKeys)))
+                        continue;
+
+                    bool keepSource = isOneWay?.Invoke(context.Key, group.Key) == true;
+                    List<PatchTalkgroupMember> scopedMembers = members
+                        .Where((member, index) => IsPatchMemberInScope(member, channelResourceKeys) ||
+                            (keepSource && index == 0 && member != null))
                         .Select(member => new PatchTalkgroupMember
                         {
                             SystemName = member.SystemName,
@@ -1753,24 +1819,78 @@ namespace dvmconsole
             return filtered;
         }
 
+        /// <summary>
+        /// Determines whether an imported group would mix with unselected local members under a different source or
+        /// direction. Merging those would forward traffic that neither patch forwards on its own.
+        /// </summary>
+        private static bool HasPatchSourceConflict(
+            Dictionary<string, Dictionary<string, List<PatchTalkgroupMember>>> current,
+            Dictionary<string, Dictionary<string, bool>> currentModes,
+            Dictionary<string, Dictionary<string, bool>> importedModes,
+            string contextKey,
+            string groupName,
+            List<PatchTalkgroupMember> importedMembers,
+            HashSet<string> channelResourceKeys)
+        {
+            List<PatchTalkgroupMember> members = (current ?? new Dictionary<string, Dictionary<string, List<PatchTalkgroupMember>>>())
+                .Where(context => string.Equals(context.Key, contextKey, StringComparison.OrdinalIgnoreCase))
+                .SelectMany(context => context.Value ?? new Dictionary<string, List<PatchTalkgroupMember>>())
+                .FirstOrDefault(group => string.Equals(group.Key?.Trim(), groupName?.Trim(), StringComparison.OrdinalIgnoreCase)).Value;
+            if (members == null || members.All(member => IsPatchMemberInScope(member, channelResourceKeys)))
+                return false;
+
+            bool oneWay = GetPatchGroupMode(currentModes, contextKey, groupName) ?? false;
+            if ((GetPatchGroupMode(importedModes, contextKey, groupName) ?? oneWay) != oneWay)
+                return true;
+
+            PatchTalkgroupMember source = members.FirstOrDefault();
+            PatchTalkgroupMember importedSource = importedMembers?.FirstOrDefault();
+            return oneWay && source != null && importedSource != null && !string.Equals(
+                ResourceIdentity.Build(source.SystemName, source.Tgid),
+                ResourceIdentity.Build(importedSource.SystemName, importedSource.Tgid),
+                StringComparison.OrdinalIgnoreCase);
+        }
+
+        /// <summary>
+        /// Moves the source of a one-way group to the front, adding it if needed, so a merge never promotes another member.
+        /// </summary>
+        private static List<PatchTalkgroupMember> PutPatchSourceFirst(PatchTalkgroupMember source, List<PatchTalkgroupMember> members)
+        {
+            if (source == null)
+                return members;
+
+            string sourceKey = ResourceIdentity.Build(source.SystemName, source.Tgid);
+            return members
+                .Where(member => !string.Equals(ResourceIdentity.Build(member.SystemName, member.Tgid), sourceKey, StringComparison.OrdinalIgnoreCase))
+                .Prepend(source)
+                .ToList();
+        }
+
         private static Dictionary<string, Dictionary<string, List<PatchTalkgroupMember>>> MergePatchGroupMembershipsByScope(
             Dictionary<string, Dictionary<string, List<PatchTalkgroupMember>>> current,
             Dictionary<string, Dictionary<string, List<PatchTalkgroupMember>>> incoming,
-            HashSet<string> channelResourceKeys)
+            HashSet<string> channelResourceKeys,
+            Dictionary<string, Dictionary<string, bool>> currentModes,
+            Dictionary<string, Dictionary<string, bool>> importedModes)
         {
             Dictionary<string, Dictionary<string, List<PatchTalkgroupMember>>> original = ClonePatchGroupMemberships(current);
             Dictionary<string, Dictionary<string, List<PatchTalkgroupMember>>> merged = ClonePatchGroupMemberships(original);
 
-            foreach (Dictionary<string, List<PatchTalkgroupMember>> groups in merged.Values)
+            foreach (KeyValuePair<string, Dictionary<string, List<PatchTalkgroupMember>>> context in merged)
             {
+                Dictionary<string, List<PatchTalkgroupMember>> groups = context.Value;
                 foreach (string groupName in groups.Keys.ToList())
                 {
+                    PatchTalkgroupMember source = GetPatchGroupMode(currentModes, context.Key, groupName) == true
+                        ? groups[groupName]?.FirstOrDefault() : null;
                     groups[groupName] = (groups[groupName] ?? new List<PatchTalkgroupMember>())
                         .Where(member => !IsPatchMemberInScope(member, channelResourceKeys))
                         .ToList();
 
                     if (groups[groupName].Count == 0)
                         groups.Remove(groupName);
+                    else
+                        groups[groupName] = PutPatchSourceFirst(source, groups[groupName]);
                 }
             }
 
@@ -1794,6 +1914,12 @@ namespace dvmconsole
                     if (original.TryGetValue(context.Key, out Dictionary<string, List<PatchTalkgroupMember>> previousGroups))
                         previousGroups.TryGetValue(group.Key, out previousMembers);
 
+                    if (HasPatchSourceConflict(original, currentModes, importedModes, context.Key, group.Key, group.Value, channelResourceKeys))
+                    {
+                        groups[group.Key] = previousMembers;
+                        continue;
+                    }
+
                     // Member order determines the one-way source; keep unselected members in place.
                     Queue<PatchTalkgroupMember> replacements = new Queue<PatchTalkgroupMember>(NormalizePatchMembers(scopedMembers));
                     List<PatchTalkgroupMember> combined = new List<PatchTalkgroupMember>();
@@ -1805,7 +1931,16 @@ namespace dvmconsole
                             combined.Add(replacements.Dequeue());
                     }
                     combined.AddRange(replacements);
-                    groups[group.Key] = NormalizePatchMembers(combined);
+
+                    // An unselected local source stays; otherwise the imported mode brings its own source.
+                    bool? importedMode = GetPatchGroupMode(importedModes, context.Key, group.Key);
+                    PatchTalkgroupMember source = GetPatchGroupMode(currentModes, context.Key, group.Key) == true
+                        ? previousMembers?.FirstOrDefault() : null;
+                    if (importedMode == false)
+                        source = null;
+                    else if (importedMode == true && (source == null || IsPatchMemberInScope(source, channelResourceKeys)))
+                        source = group.Value.FirstOrDefault();
+                    groups[group.Key] = NormalizePatchMembers(PutPatchSourceFirst(source, combined));
                 }
             }
 
