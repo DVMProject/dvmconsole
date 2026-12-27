@@ -26,63 +26,56 @@
                 <Separator />
                 <MenuItem Header="_Exit" Click="Exit_Click" />
             </MenuItem>
-            <MenuItem Header="_Commands">
-                <MenuItem Header="_Page Subscriber" Click="PageRID_Click" x:Name="menuPageSubscriber" />
-                <MenuItem Header="Radio _Check Subscriber" Click="RadioCheckRID_Click" x:Name="menuRadioCheckSubscriber" />
-                <Separator />
-                <MenuItem Header="_Inhibit Subscriber" Click="InhibitRID_Click" x:Name="menuInhibitSubscriber" />
-                <MenuItem Header="_Uninhibit Subscriber" Click="UninhibitRID_Click" x:Name="menuUninhibitSubscriber" />
-                <Separator />
-                <MenuItem Header="_Tones">
-                    <MenuItem Header="_QCII" Click="TonePresets_Click" x:Name="menuTonePresets" />
-                    <MenuItem Header="_DTMF" Click="DtmfPresets_Click" x:Name="menuDtmfPresets" />
-                    <MenuItem Header="Tone_board" Click="Toneboard_Click" />
-                    <MenuItem Header="_Manage Custom Alert Tones" Click="ManageAlertTones_Click" />
-                </MenuItem>
-            </MenuItem>
             <MenuItem Header="_Settings">
+                <MenuItem Header="_Audio Settings" Click="AudioSettings_Click" />
+                <MenuItem Header="PTT _Keybinds..." Click="SetGlobalPTTKeybind" />
+                <MenuItem Header="Console _GPIO" Click="ConsoleGpioSettings_Click" />
+                <MenuItem Header="_Clock Manager" Click="ClockManager_Click" />
+                <MenuItem Header="Talkgroup Audio Recorder Con_figuration" Click="TarConfiguration_Click" />
+                <Separator />
                 <MenuItem Header="_Toggle Push To Talk Mode" IsCheckable="True" Checked="TogglePTTMode_Click" Unchecked="TogglePTTMode_Click" x:Name="menuTogglePTTMode" />
                 <MenuItem Header="_Talk Permit Tone" IsCheckable="True" Checked="ToggleTalkPermitTone_Click" Unchecked="ToggleTalkPermitTone_Click" x:Name="menuTalkPermitTone" />
                 <MenuItem Header="_Mute RX Audio While Transmitting" IsCheckable="True" Checked="ToggleMuteRxAudioWhileTransmitting_Click" Unchecked="ToggleMuteRxAudioWhileTransmitting_Click" x:Name="menuMuteRxAudioWhileTransmitting" />
                 <MenuItem Header="_Retain Patch State on Startup" IsCheckable="True" Checked="ToggleRetainPatchStateOnStartup_Click" Unchecked="ToggleRetainPatchStateOnStartup_Click" x:Name="menuRetainPatchStateOnStartup" />
                 <MenuItem Header="_Restore Selected Channels On Startup" IsCheckable="True" Checked="ToggleRestoreSelectedChannels_Click" Unchecked="ToggleRestoreSelectedChannels_Click" x:Name="menuRestoreSelectedChannels" />
                 <Separator />
-                <MenuItem Header="_Clock Manager" Click="ClockManager_Click" />
-                <Separator />
-                <MenuItem Header="_Audio Settings" Click="AudioSettings_Click" />
-                <MenuItem Header="Console _GPIO" Click="ConsoleGpioSettings_Click" />
-                <MenuItem x:Name="menuClearGpioMute" Header="RX muted by GPIO - click to unmute"
-                          Visibility="Collapsed" Click="ClearConsoleGpioMute_Click" />
                 <MenuItem Header="_Reset Settings" Click="ResetSettings_Click" />
-                <Separator />
-                <MenuItem Header="_Select Widgets to Display" Click="SelectWidgets_Click" />
-                <MenuItem Header="_Tab Manager" Click="TabManager_Click" x:Name="menuTabManager" />
-                <Separator />
-                <MenuItem Header="Keyboard Shortcuts">
-                    <MenuItem Header="PTT Keybinds..." Click="SetGlobalPTTKeybind"></MenuItem>
-                </MenuItem>
             </MenuItem>
             <MenuItem Header="_View">
-                <MenuItem Header="Select _User Background..." Click="OpenUserBackground_Click" x:Name="menuUserBackground" />
-                <Separator />
-                <MenuItem Header="_Dark Mode" IsCheckable="True" Checked="ToggleDarkMode_Click" Unchecked="ToggleDarkMode_Click" x:Name="menuDarkMode" />
+                <MenuItem Header="_Tab Manager" Click="TabManager_Click" x:Name="menuTabManager" />
+                <MenuItem Header="Select _Widgets to Display" Click="SelectWidgets_Click" />
                 <Separator />
                 <MenuItem Header="_Lock Widgets" IsCheckable="True" Checked="ToggleLockWidgets_Click" Unchecked="ToggleLockWidgets_Click" x:Name="menuToggleLockWidgets" />
-                <MenuItem Header="_Reset Tab Layout" Click="SnapCardsToGrid_Click" x:Name="menuSnapCardsToGrid" />
                 <MenuItem Header="_Fit Channel Display to Window Size" Click="ResizeCanvasToWindow_Click" x:Name="menuFitToWindow" />
+                <MenuItem Header="_Reset Tab Layout" Click="SnapCardsToGrid_Click" x:Name="menuSnapCardsToGrid" />
                 <MenuItem Header="_Snap Event History To Window" IsCheckable="True" Checked="ToggleSnapCallHistory_Click" Unchecked="ToggleSnapCallHistory_Click" x:Name="menuSnapCallHistory" />
-                <MenuItem Header="_Groups" Click="PatchGroups_Click" x:Name="menuPatchGroups" />
-                <MenuItem Header="Tone_board" Click="Toneboard_Click" />
+                <Separator />
+                <MenuItem Header="_Dark Mode" IsCheckable="True" Checked="ToggleDarkMode_Click" Unchecked="ToggleDarkMode_Click" x:Name="menuDarkMode" />
+                <MenuItem Header="Select _User Background..." Click="OpenUserBackground_Click" x:Name="menuUserBackground" />
                 <Separator />
                 <MenuItem Header="_Always on Top" IsCheckable="True" Checked="ToggleKeepWindowOnTop_Click" Unchecked="ToggleKeepWindowOnTop_Click" x:Name="menuKeepWindowOnTop" />
             </MenuItem>
-            <MenuItem Header="_Tools">
-                <MenuItem Header="_Talkgroup Audio Recorder">
-                    <MenuItem Header="_Viewer" Click="TarViewer_Click" />
-                    <MenuItem Header="_Configuration" Click="TarConfiguration_Click" />
-                </MenuItem>
+            <MenuItem Header="_Radio">
+                <MenuItem Header="_Groups" Click="PatchGroups_Click" x:Name="menuPatchGroups" />
                 <Separator />
+                <MenuItem Header="_Page Subscriber" Click="PageRID_Click" x:Name="menuPageSubscriber" />
+                <MenuItem Header="Radio _Check Subscriber" Click="RadioCheckRID_Click" x:Name="menuRadioCheckSubscriber" />
+                <Separator />
+                <MenuItem Header="_Inhibit Subscriber" Click="InhibitRID_Click" x:Name="menuInhibitSubscriber" />
+                <MenuItem Header="_Uninhibit Subscriber" Click="UninhibitRID_Click" x:Name="menuUninhibitSubscriber" />
+                <MenuItem x:Name="menuClearGpioMute" Header="RX muted by GPIO - click to unmute"
+                          Visibility="Collapsed" Click="ClearConsoleGpioMute_Click" />
+            </MenuItem>
+            <MenuItem Header="To_nes">
+                <MenuItem Header="Tone_board" Click="Toneboard_Click" />
+                <MenuItem Header="_QCII" Click="TonePresets_Click" x:Name="menuTonePresets" />
+                <MenuItem Header="_DTMF" Click="DtmfPresets_Click" x:Name="menuDtmfPresets" />
+                <Separator />
+                <MenuItem Header="_Manage Custom Alert Tones" Click="ManageAlertTones_Click" />
+            </MenuItem>
+            <MenuItem Header="_Tools">
                 <MenuItem Header="_FNE Connection Manager" Click="FneConnectionManager_Click" />
+                <MenuItem Header="Talkgroup Audio Recorder _Viewer" Click="TarViewer_Click" />
             </MenuItem>
             <MenuItem Header="_Help">
                 <MenuItem Header="_Debug Logs" Click="DebugLogs_Click" />
