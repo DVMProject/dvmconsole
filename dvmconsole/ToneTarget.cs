@@ -36,25 +36,30 @@ namespace dvmconsole
         }
 
         /// <summary>
-        /// Builds a target from saved values. An invalid mode or timeslot is dropped rather than guessed.
+        /// Builds a target from saved values. An invalid mode or timeslot is kept, so it matches no channel until the
+        /// user chooses again.
         /// </summary>
         public static ToneTarget Create(string resourceKey, Codeplug.ChannelMode? mode, int timeslot)
         {
             string key = (resourceKey ?? string.Empty).Trim().ToLowerInvariant();
-            bool dmr = mode == Codeplug.ChannelMode.DMR;
-            if (key.Length == 0 || mode == null || !Enum.IsDefined(mode.Value) || (dmr && timeslot is not (1 or 2)))
-                return new ToneTarget(key, null, 0);
-
-            return new ToneTarget(key, mode, dmr ? timeslot : 0);
+            return new ToneTarget(key, mode, mode is null or Codeplug.ChannelMode.DMR ? timeslot : 0);
         }
 
+        /// <summary>True when saved by a build that only stored the key.</summary>
+        [JsonIgnore]
+        public bool IsKeyOnly => Mode == null && Timeslot == 0;
+
+        /// <summary>True when the mode, and the timeslot for DMR, are valid.</summary>
+        [JsonIgnore]
+        public bool IsComplete => Mode != null && Enum.IsDefined(Mode.Value) &&
+            (Mode != Codeplug.ChannelMode.DMR || Timeslot is 1 or 2);
+
         /// <summary>
-        /// Checks whether this saved target can mean the given channel. Without a mode, only the key is compared.
+        /// Checks whether this saved target can mean the given channel. If only the key was saved, only that is compared.
         /// </summary>
         public bool Covers(ToneTarget channel)
         {
-            return ResourceKey.Length > 0 && ResourceKey == channel.ResourceKey &&
-                (Mode == null || (Mode == channel.Mode && Timeslot == channel.Timeslot));
+            return ResourceKey.Length > 0 && ResourceKey == channel.ResourceKey && (IsKeyOnly || this == channel);
         }
     }
 
@@ -63,9 +68,12 @@ namespace dvmconsole
     /// </summary>
     public abstract class ToneTargetConfig
     {
+        public string Id { get; set; } = Guid.NewGuid().ToString("N");
+
         /// <summary>System/talkgroup key. Its format is unchanged so older builds can still read it.</summary>
         public string TargetResourceKey { get; set; } = string.Empty;
         public Codeplug.ChannelMode? TargetMode { get; set; }
+        [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
         public int TargetTimeslot { get; set; }
 
         [JsonIgnore]

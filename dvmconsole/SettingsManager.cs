@@ -330,7 +330,6 @@ namespace dvmconsole
         /// </summary>
         public class AlertToneScheduleConfig : ToneTargetConfig
         {
-            public string Id { get; set; } = Guid.NewGuid().ToString("N");
             public string DisplayName { get; set; } = string.Empty;
             public string AlertToneId { get; set; } = string.Empty;
             public bool Enabled { get; set; } = true;
@@ -345,7 +344,6 @@ namespace dvmconsole
         /// </summary>
         public class TonePresetConfig : ToneTargetConfig
         {
-            public string Id { get; set; } = Guid.NewGuid().ToString("N");
             public string DisplayName { get; set; } = string.Empty;
             public List<TonePresetStep> Steps { get; set; } = new List<TonePresetStep>();
         }
@@ -365,7 +363,6 @@ namespace dvmconsole
         /// </summary>
         public class DtmfPresetConfig : ToneTargetConfig
         {
-            public string Id { get; set; } = Guid.NewGuid().ToString("N");
             public string DisplayName { get; set; } = string.Empty;
             public List<DtmfPresetStep> Steps { get; set; } = new List<DtmfPresetStep>();
         }
@@ -542,6 +539,8 @@ namespace dvmconsole
         {
             public List<string> ZoneNames { get; set; } = new List<string>();
             public List<string> ChannelResourceKeys { get; set; } = new List<string>();
+            /// <summary>Exact channels in the zones, or null in files that only recorded the resource keys.</summary>
+            public List<ToneTarget> ToneTargets { get; set; }
             public List<string> ChannelNames { get; set; } = new List<string>();
             public List<string> TalkgroupIds { get; set; } = new List<string>();
             public List<string> WebStreamNames { get; set; } = new List<string>();
@@ -1137,7 +1136,8 @@ namespace dvmconsole
         }
 
         internal List<string> ImportSettingsTransfer(string filePath, IEnumerable<string> categoryIds, SettingsTransferScope scope,
-            ICollection<string> skippedPatches, out Codeplug codeplug)
+            ICollection<string> skippedPatches, out Codeplug codeplug,
+            Func<IEnumerable<string>, SettingsTransferScope> zoneScopeFactory = null)
         {
             if (string.IsNullOrWhiteSpace(filePath))
                 throw new ArgumentException("Import path is required.", nameof(filePath));
@@ -1160,6 +1160,10 @@ namespace dvmconsole
 
             if (selectedCategories.Count == 0)
                 throw new InvalidOperationException("None of the selected categories exist in this transfer file.");
+
+            // Older files don't say which of the channels sharing a talkgroup they cover, so look up their zones.
+            if (transferFile.Scope != null && transferFile.Scope.ToneTargets == null)
+                transferFile.Scope.ToneTargets = zoneScopeFactory?.Invoke(transferFile.Scope.ZoneNames)?.ToneTargets;
 
             SettingsTransferScope normalizedScope = BuildImportSettingsTransferScope(scope, transferFile.Scope);
             bool scopedTransfer = normalizedScope?.HasScope == true;
@@ -1218,7 +1222,7 @@ namespace dvmconsole
                 {
                     HashSet<string> allowedToneIds = BuildScopeSet(transferFile.Scope?.AlertToneIds);
                     foreach (AlertToneScheduleConfig schedule in FilterAlertToneSchedulesByScope(
-                        schedulesToken.ToObject<List<AlertToneScheduleConfig>>(), BuildScopeSet(normalizedScope.ChannelResourceKeys)))
+                        schedulesToken.ToObject<List<AlertToneScheduleConfig>>(), normalizedScope))
                     {
                         if (!string.IsNullOrWhiteSpace(schedule.AlertToneId) &&
                             (transferFile.Scope == null || allowedToneIds.Contains(schedule.AlertToneId.Trim())))
@@ -1274,8 +1278,7 @@ namespace dvmconsole
                 return null;
 
             HashSet<string> alertToneIds = BuildScopeSet(normalized.AlertToneIds);
-            HashSet<string> channelResourceKeys = BuildScopeSet(normalized.ChannelResourceKeys);
-            foreach (AlertToneScheduleConfig schedule in FilterAlertToneSchedulesByScope(AlertToneSchedules, channelResourceKeys))
+            foreach (AlertToneScheduleConfig schedule in FilterAlertToneSchedulesByScope(AlertToneSchedules, normalized))
             {
                 if (!string.IsNullOrWhiteSpace(schedule.AlertToneId))
                     alertToneIds.Add(schedule.AlertToneId.Trim());
@@ -1300,6 +1303,9 @@ namespace dvmconsole
             {
                 ZoneNames = normalizedRequested.ZoneNames.Intersect(normalizedFile.ZoneNames, StringComparer.OrdinalIgnoreCase).ToList(),
                 ChannelResourceKeys = normalizedRequested.ChannelResourceKeys.Intersect(normalizedFile.ChannelResourceKeys, StringComparer.OrdinalIgnoreCase).ToList(),
+                ToneTargets = normalizedRequested.ToneTargets == null || normalizedFile.ToneTargets == null
+                    ? normalizedRequested.ToneTargets ?? normalizedFile.ToneTargets
+                    : normalizedRequested.ToneTargets.Intersect(normalizedFile.ToneTargets).ToList(),
                 ChannelNames = normalizedRequested.ChannelNames.Intersect(normalizedFile.ChannelNames, StringComparer.OrdinalIgnoreCase).ToList(),
                 TalkgroupIds = normalizedRequested.TalkgroupIds.Intersect(normalizedFile.TalkgroupIds, StringComparer.OrdinalIgnoreCase).ToList(),
                 WebStreamNames = normalizedRequested.WebStreamNames.Intersect(normalizedFile.WebStreamNames, StringComparer.OrdinalIgnoreCase).ToList(),
@@ -1368,13 +1374,13 @@ namespace dvmconsole
                     scopedValue = FilterAlertTonesByScope(sourceValue as List<AlertToneConfig>, scope);
                     return true;
                 case nameof(AlertToneSchedules):
-                    scopedValue = FilterAlertToneSchedulesByScope(sourceValue as List<AlertToneScheduleConfig>, channelResourceKeys);
+                    scopedValue = FilterAlertToneSchedulesByScope(sourceValue as List<AlertToneScheduleConfig>, scope);
                     return true;
                 case nameof(TonePresets):
-                    scopedValue = FilterTonePresetsByScope(sourceValue as List<TonePresetConfig>, channelResourceKeys);
+                    scopedValue = FilterTonePresetsByScope(sourceValue as List<TonePresetConfig>, scope);
                     return true;
                 case nameof(DtmfPresets):
-                    scopedValue = FilterDtmfPresetsByScope(sourceValue as List<DtmfPresetConfig>, channelResourceKeys);
+                    scopedValue = FilterDtmfPresetsByScope(sourceValue as List<DtmfPresetConfig>, scope);
                     return true;
                 case nameof(PatchGroupMemberships):
                     scopedValue = FilterPatchGroupMembershipsByScope(
@@ -1452,17 +1458,17 @@ namespace dvmconsole
                     HiddenResourceZones = MergeListByKeys(HiddenResourceZones, scopedValue as List<string>, zoneNames);
                     break;
                 case nameof(AlertTones):
-                    AlertTones = MergeAlertTonesByScope(AlertTones, scopedValue as List<AlertToneConfig>, scope);
+                    AlertTones = MergeAlertTonesByScope(AlertTones, scopedValue as List<AlertToneConfig>, AlertToneSchedules, scope);
                     SyncLegacyAlertToneState();
                     break;
                 case nameof(AlertToneSchedules):
-                    AlertToneSchedules = MergeAlertToneSchedulesByScope(AlertToneSchedules, scopedValue as List<AlertToneScheduleConfig>, channelResourceKeys);
+                    AlertToneSchedules = MergeToneTargetsByScope(AlertToneSchedules, scopedValue as List<AlertToneScheduleConfig>, scope);
                     break;
                 case nameof(TonePresets):
-                    TonePresets = MergeTonePresetsByScope(TonePresets, scopedValue as List<TonePresetConfig>, channelResourceKeys);
+                    TonePresets = MergeToneTargetsByScope(TonePresets, scopedValue as List<TonePresetConfig>, scope);
                     break;
                 case nameof(DtmfPresets):
-                    DtmfPresets = MergeDtmfPresetsByScope(DtmfPresets, scopedValue as List<DtmfPresetConfig>, channelResourceKeys);
+                    DtmfPresets = MergeToneTargetsByScope(DtmfPresets, scopedValue as List<DtmfPresetConfig>, scope);
                     break;
                 case nameof(PatchGroupMemberships):
                     PatchGroupMemberships = MergePatchGroupMembershipsByScope(
@@ -1496,6 +1502,7 @@ namespace dvmconsole
             {
                 ZoneNames = NormalizeScopeList(scope.ZoneNames),
                 ChannelResourceKeys = NormalizeScopeList(scope.ChannelResourceKeys),
+                ToneTargets = scope.ToneTargets?.Where(target => target != null).Distinct().ToList(),
                 ChannelNames = NormalizeScopeList(scope.ChannelNames),
                 TalkgroupIds = NormalizeScopeList(scope.TalkgroupIds),
                 WebStreamNames = NormalizeScopeList(scope.WebStreamNames),
@@ -1608,12 +1615,10 @@ namespace dvmconsole
             return result;
         }
 
-        private static List<AlertToneScheduleConfig> FilterAlertToneSchedulesByScope(IEnumerable<AlertToneScheduleConfig> source, HashSet<string> channelResourceKeys)
+        private static List<AlertToneScheduleConfig> FilterAlertToneSchedulesByScope(IEnumerable<AlertToneScheduleConfig> source, SettingsTransferScope scope)
         {
             return (source ?? Enumerable.Empty<AlertToneScheduleConfig>())
-                .Where(schedule => schedule != null &&
-                                   !string.IsNullOrWhiteSpace(schedule.TargetResourceKey) &&
-                                   channelResourceKeys.Contains(schedule.TargetResourceKey.Trim()))
+                .Where(schedule => IsToneTargetInScope(schedule, scope))
                 .Select(schedule => new AlertToneScheduleConfig
                 {
                     Id = schedule.Id,
@@ -1629,12 +1634,10 @@ namespace dvmconsole
                 .ToList();
         }
 
-        private static List<TonePresetConfig> FilterTonePresetsByScope(IEnumerable<TonePresetConfig> source, HashSet<string> channelResourceKeys)
+        private static List<TonePresetConfig> FilterTonePresetsByScope(IEnumerable<TonePresetConfig> source, SettingsTransferScope scope)
         {
             return (source ?? Enumerable.Empty<TonePresetConfig>())
-                .Where(config => config != null &&
-                                 !string.IsNullOrWhiteSpace(config.TargetResourceKey) &&
-                                 channelResourceKeys.Contains(config.TargetResourceKey.Trim()))
+                .Where(config => IsToneTargetInScope(config, scope))
                 .Select(config => new TonePresetConfig
                 {
                     Id = config.Id,
@@ -1645,12 +1648,10 @@ namespace dvmconsole
                 .ToList();
         }
 
-        private static List<DtmfPresetConfig> FilterDtmfPresetsByScope(IEnumerable<DtmfPresetConfig> source, HashSet<string> channelResourceKeys)
+        private static List<DtmfPresetConfig> FilterDtmfPresetsByScope(IEnumerable<DtmfPresetConfig> source, SettingsTransferScope scope)
         {
             return (source ?? Enumerable.Empty<DtmfPresetConfig>())
-                .Where(config => config != null &&
-                                 !string.IsNullOrWhiteSpace(config.TargetResourceKey) &&
-                                 channelResourceKeys.Contains(config.TargetResourceKey.Trim()))
+                .Where(config => IsToneTargetInScope(config, scope))
                 .Select(config => new DtmfPresetConfig
                 {
                     Id = config.Id,
@@ -1664,8 +1665,12 @@ namespace dvmconsole
         private static List<AlertToneConfig> MergeAlertTonesByScope(
             IEnumerable<AlertToneConfig> current,
             IEnumerable<AlertToneConfig> incoming,
+            IEnumerable<AlertToneScheduleConfig> currentSchedules,
             SettingsTransferScope scope)
         {
+            HashSet<string> usedElsewhere = BuildScopeSet((currentSchedules ?? Enumerable.Empty<AlertToneScheduleConfig>())
+                .Where(schedule => !IsToneTargetInScope(schedule, scope) || !schedule.Target.IsComplete)
+                .Select(schedule => schedule?.AlertToneId));
             HashSet<string> zoneNames = BuildScopeSet(scope.ZoneNames);
             List<AlertToneConfig> scopedTones = FilterAlertTonesByScope(incoming, scope);
             var merged = new List<AlertToneConfig>(scopedTones);
@@ -1686,54 +1691,51 @@ namespace dvmconsole
                     foreach (var tab in existing.MainTabs)
                         replacement.MainTabs.TryAdd(tab.Key, tab.Value);
                 }
-                else if (existing.MainTabs.Count > 0 || existing.ToneboardTabs.Count > 0)
+                else if (existing.MainTabs.Count > 0 || existing.ToneboardTabs.Count > 0 || usedElsewhere.Contains(existing.Id))
                     merged.Add(existing.Copy());
             }
             return merged;
         }
 
-        private static List<AlertToneScheduleConfig> MergeAlertToneSchedulesByScope(
-            IEnumerable<AlertToneScheduleConfig> current,
-            IEnumerable<AlertToneScheduleConfig> incoming,
-            HashSet<string> channelResourceKeys)
+        /// <summary>
+        /// Checks whether an announcement or preset belongs to the selected zones. One that does not identify a channel
+        /// belongs to every zone that uses its talkgroup.
+        /// </summary>
+        private static bool IsToneTargetInScope(ToneTargetConfig config, SettingsTransferScope scope)
         {
-            List<AlertToneScheduleConfig> merged = (current ?? Enumerable.Empty<AlertToneScheduleConfig>())
-                .Where(schedule => schedule == null ||
-                                   string.IsNullOrWhiteSpace(schedule.TargetResourceKey) ||
-                                   !channelResourceKeys.Contains(schedule.TargetResourceKey.Trim()))
-                .ToList();
-
-            merged.AddRange(FilterAlertToneSchedulesByScope(incoming, channelResourceKeys));
-            return merged;
+            ToneTarget target = config?.Target ?? ToneTarget.None;
+            return target.ResourceKey.Length > 0 &&
+                scope.ChannelResourceKeys.Contains(target.ResourceKey, StringComparer.OrdinalIgnoreCase) &&
+                (scope.ToneTargets == null || !target.IsComplete || scope.ToneTargets.Contains(target));
         }
 
-        private static List<TonePresetConfig> MergeTonePresetsByScope(
-            IEnumerable<TonePresetConfig> current,
-            IEnumerable<TonePresetConfig> incoming,
-            HashSet<string> channelResourceKeys)
+        /// <summary>
+        /// Replaces the announcements or presets in the selected zones. Those for another channel on the same talkgroup
+        /// stay, as do unclear ones that the import does not contain.
+        /// </summary>
+        private static List<T> MergeToneTargetsByScope<T>(IEnumerable<T> current, List<T> scopedIncoming, SettingsTransferScope scope)
+            where T : ToneTargetConfig
         {
-            List<TonePresetConfig> merged = (current ?? Enumerable.Empty<TonePresetConfig>())
-                .Where(config => config == null ||
-                                 string.IsNullOrWhiteSpace(config.TargetResourceKey) ||
-                                 !channelResourceKeys.Contains(config.TargetResourceKey.Trim()))
+            bool SameId(T left, T right) => string.Equals(left?.Id, right?.Id, StringComparison.OrdinalIgnoreCase);
+
+            List<T> merged = (current ?? Enumerable.Empty<T>())
+                .Where(config => !IsToneTargetInScope(config, scope) ||
+                    (scope.ToneTargets != null && !config.Target.IsComplete && !scopedIncoming.Any(item => SameId(item, config))))
                 .ToList();
 
-            merged.AddRange(FilterTonePresetsByScope(incoming, channelResourceKeys));
-            return merged;
-        }
+            foreach (T item in scopedIncoming)
+            {
+                // An older file does not say which channel an item is for, but the copy already here may.
+                if (item.Target.IsKeyOnly)
+                    item.Target = current?.FirstOrDefault(config => SameId(config, item) &&
+                        config.Target.ResourceKey == item.Target.ResourceKey)?.Target ?? item.Target;
+                if (!IsToneTargetInScope(item, scope))
+                    continue;
 
-        private static List<DtmfPresetConfig> MergeDtmfPresetsByScope(
-            IEnumerable<DtmfPresetConfig> current,
-            IEnumerable<DtmfPresetConfig> incoming,
-            HashSet<string> channelResourceKeys)
-        {
-            List<DtmfPresetConfig> merged = (current ?? Enumerable.Empty<DtmfPresetConfig>())
-                .Where(config => config == null ||
-                                 string.IsNullOrWhiteSpace(config.TargetResourceKey) ||
-                                 !channelResourceKeys.Contains(config.TargetResourceKey.Trim()))
-                .ToList();
-
-            merged.AddRange(FilterDtmfPresetsByScope(incoming, channelResourceKeys));
+                if (merged.Any(config => SameId(config, item)))
+                    item.Id = Guid.NewGuid().ToString("N");
+                merged.Add(item);
+            }
             return merged;
         }
 
@@ -3145,7 +3147,7 @@ namespace dvmconsole
             foreach (ToneTargetConfig config in (AlertToneSchedules ?? new List<AlertToneScheduleConfig>())
                 .Concat<ToneTargetConfig>(TonePresets ?? new List<TonePresetConfig>())
                 .Concat(DtmfPresets ?? new List<DtmfPresetConfig>())
-                .Where(config => config != null && config.Target.Mode == null))
+                .Where(config => config != null && config.Target.IsKeyOnly))
             {
                 List<ToneTarget> matches = targets[config.Target.ResourceKey].ToList();
                 if (matches.Count != 1)

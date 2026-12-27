@@ -5425,7 +5425,8 @@ namespace dvmconsole
 
             SettingsManager.SettingsTransferScope scope = new SettingsManager.SettingsTransferScope
             {
-                ZoneNames = selectedZoneNames.ToList()
+                ZoneNames = selectedZoneNames.ToList(),
+                ToneTargets = new List<ToneTarget>()
             };
 
             if (Codeplug?.Zones == null || selectedZoneNames.Count == 0)
@@ -5443,6 +5444,7 @@ namespace dvmconsole
                     string resourceKey = ResourceIdentity.Build(channel.System, channel.Tgid);
                     if (!string.IsNullOrWhiteSpace(resourceKey))
                         scope.ChannelResourceKeys.Add(resourceKey);
+                    scope.ToneTargets.Add(ToneTarget.For(channel));
                 }
 
                 foreach (Codeplug.WebStream stream in zone.WebStreams ?? new List<Codeplug.WebStream>())
