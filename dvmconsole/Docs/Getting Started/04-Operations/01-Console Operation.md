@@ -10,6 +10,18 @@ RDP is supported; signing out or an automatic session-logoff policy closes Conso
 
 ---
 
+# Keyboard Shortcuts
+
+These shortcuts work in the main Console window, not globally like PTT keybinds.
+
+- `Esc`: Release All PTT. If drawing a region or picking a PTT resource, Esc cancels that operation first.
+- `Ctrl+1` through `Ctrl+9`: switch to the corresponding tab in the visible tab strip.
+- `Ctrl+O`, `Ctrl+R`, `Ctrl+W`: open, reload, or close a codeplug.
+- `Ctrl+G`: Groups. `Ctrl+T`: Toneboard.
+- `Ctrl+H`: Event History. `Ctrl+L`: Debug Logs.
+
+---
+
 # Selecting Resources
 
 Click a resource card to select or deselect it.

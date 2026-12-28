@@ -4,6 +4,8 @@
         xmlns:local="clr-namespace:dvmconsole.Controls"
         xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes"
         Title="Digital Voice Modem - Desktop Dispatch Console" Height="600" Width="1024"
+        KeyDown="Console_KeyDown" AllowDrop="True" PreviewDragEnter="Codeplug_DragOver"
+        PreviewDragOver="Codeplug_DragOver" PreviewDrop="Codeplug_Drop"
         TextElement.Foreground="{DynamicResource MaterialDesignBody}" TextElement.FontWeight="Regular" TextElement.FontSize="13"
         Style="{StaticResource MaterialDesignWindow}" Background="{DynamicResource MaterialDesignPaper}" FontFamily="{DynamicResource MaterialDesignFont}"
         Icon="/dvmconsole;component/Assets/AppIcon.ico">
@@ -21,7 +23,10 @@
 
         <Menu materialDesign:MenuAssist.TopLevelMenuItemHeight="24" Grid.ColumnSpan="2" Background="{DynamicResource MaterialDesignPaper}">
             <MenuItem Header="_File">
-                <MenuItem Header="_Open Codeplug..." Click="OpenCodeplug_Click" />
+                <MenuItem Header="_Open Codeplug..." Click="OpenCodeplug_Click" InputGestureText="Ctrl+O" />
+                <MenuItem Header="_Reload Codeplug" Click="ReloadCodeplug_Click" InputGestureText="Ctrl+R" x:Name="menuReloadCodeplug" />
+                <MenuItem Header="_Close Codeplug" Click="CloseCodeplug_Click" InputGestureText="Ctrl+W" x:Name="menuCloseCodeplug" />
+                <Separator />
                 <MenuItem Header="_Import / Export Settings" Click="SettingsTransfer_Click" />
                 <Separator />
                 <MenuItem Header="_Exit" Click="Exit_Click" />
@@ -42,6 +47,7 @@
                 <MenuItem Header="_Reset Settings" Click="ResetSettings_Click" />
             </MenuItem>
             <MenuItem Header="_View">
+                <MenuItem Header="_Event History" Click="CallHist_Click" InputGestureText="Ctrl+H" IsEnabled="{Binding IsEnabled, ElementName=btnCallHistory}" />
                 <MenuItem Header="_Tab Manager" Click="TabManager_Click" x:Name="menuTabManager" />
                 <MenuItem Header="Select _Widgets to Display" Click="SelectWidgets_Click" />
                 <Separator />
@@ -56,7 +62,8 @@
                 <MenuItem Header="_Always on Top" IsCheckable="True" Checked="ToggleKeepWindowOnTop_Click" Unchecked="ToggleKeepWindowOnTop_Click" x:Name="menuKeepWindowOnTop" />
             </MenuItem>
             <MenuItem Header="_Radio">
-                <MenuItem Header="_Groups" Click="PatchGroups_Click" x:Name="menuPatchGroups" />
+                <MenuItem Header="_Groups" Click="PatchGroups_Click" x:Name="menuPatchGroups" InputGestureText="Ctrl+G" />
+                <MenuItem Header="Release All _PTT" Click="ReleaseAllPtt_Click" InputGestureText="Esc" IsEnabled="{Binding IsEnabled, ElementName=btnGlobalPtt}" />
                 <Separator />
                 <MenuItem Header="_Page Subscriber" Click="PageRID_Click" x:Name="menuPageSubscriber" />
                 <MenuItem Header="Radio _Check Subscriber" Click="RadioCheckRID_Click" x:Name="menuRadioCheckSubscriber" />
@@ -67,7 +74,7 @@
                           Visibility="Collapsed" Click="ClearConsoleGpioMute_Click" />
             </MenuItem>
             <MenuItem Header="To_nes">
-                <MenuItem Header="Tone_board" Click="Toneboard_Click" />
+                <MenuItem Header="Tone_board" Click="Toneboard_Click" InputGestureText="Ctrl+T" />
                 <MenuItem Header="_QCII" Click="TonePresets_Click" x:Name="menuTonePresets" />
                 <MenuItem Header="_DTMF" Click="DtmfPresets_Click" x:Name="menuDtmfPresets" />
                 <Separator />
@@ -78,7 +85,7 @@
                 <MenuItem Header="Talkgroup Audio Recorder _Viewer" Click="TarViewer_Click" />
             </MenuItem>
             <MenuItem Header="_Help">
-                <MenuItem Header="_Debug Logs" Click="DebugLogs_Click" />
+                <MenuItem Header="_Debug Logs" Click="DebugLogs_Click" InputGestureText="Ctrl+L" />
                 <MenuItem Header="_Documentation" Click="Documentation_Click" />
                 <MenuItem Header="_About" Click="About_Click" />
             </MenuItem>
