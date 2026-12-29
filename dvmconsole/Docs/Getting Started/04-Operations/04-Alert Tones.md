@@ -66,7 +66,7 @@ Each scheduled announcement stores:
 
 One-time announcements disable themselves after they run. Recurring announcements advance to the next future run time after each send.
 
-The target is saved with its system, talkgroup, mode, and DMR timeslot. Announcements saved by older versions only have the system and talkgroup. Console fills in the rest when only one channel uses that talkgroup, counting RX-only channels. If more than one does, or the saved channel changed or became RX-only while another can transmit, the announcement is skipped and a popup asks you to choose the resource again. QCII and DTMF presets save their target the same way, and show no target until you choose one.
+The target is saved with its system, talkgroup, mode, and DMR timeslot. Announcements saved by older versions only have the system and talkgroup. Console fills in the rest when only one channel uses that talkgroup, counting RX-only channels. If more than one does, or the saved channel changed or became RX-only while another can transmit, the announcement is skipped and a popup asks you to choose the resource again. The same applies to announcements imported from an older settings file, because their channel may no longer be in the codeplug. QCII and DTMF presets save their target the same way, and show no target until you choose one.
 
 Double-click **Next Run** and enter `yyyy-MM-dd HH:mm` using 24-hour local time (for example, `2026-10-01 14:30`). Press Enter or leave the field to finish editing, then click **Save**. Invalid dates or times are highlighted and must be corrected before saving.
 

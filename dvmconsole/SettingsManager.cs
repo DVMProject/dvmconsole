@@ -1242,6 +1242,8 @@ namespace dvmconsole
                         continue;
 
                     object value = ConvertSettingsTransferToken(token, property.PropertyType);
+                    if (value is IEnumerable<ToneTargetConfig> toneTargets)
+                        IdentifyImportedToneTargets(toneTargets, property.GetValue(candidate) as IEnumerable<ToneTargetConfig>);
                     if (scopedTransfer)
                         candidate.ApplyScopedSettingsTransferValue(propertyName, value, normalizedScope, patchGroups, importedPatchModes);
                     else
@@ -1805,18 +1807,26 @@ namespace dvmconsole
 
             foreach (T item in scopedIncoming)
             {
-                // An older file does not say which channel an item is for, but the copy already here may.
-                if (item.Target.IsKeyOnly)
-                    item.Target = current?.FirstOrDefault(config => SameId(config, item) &&
-                        config.Target.ResourceKey == item.Target.ResourceKey)?.Target ?? item.Target;
-                if (!IsToneTargetInScope(item, scope))
-                    continue;
-
                 if (merged.Any(config => SameId(config, item)))
                     item.Id = Guid.NewGuid().ToString("N");
                 merged.Add(item);
             }
             return merged;
+        }
+
+        /// <summary>
+        /// Handles imported targets that only have a system and talkgroup. The channel they were saved for may no longer be
+        /// in the codeplug, so they take the target of the copy already here, or must be chosen again.
+        /// </summary>
+        private static void IdentifyImportedToneTargets(IEnumerable<ToneTargetConfig> imported, IEnumerable<ToneTargetConfig> current)
+        {
+            foreach (ToneTargetConfig item in imported.Where(item => item != null && item.Target.IsKeyOnly))
+            {
+                ToneTarget known = current?.FirstOrDefault(config => config != null && config.Target.IsComplete &&
+                    string.Equals(config.Id, item.Id, StringComparison.OrdinalIgnoreCase) &&
+                    config.Target.ResourceKey == item.Target.ResourceKey)?.Target;
+                item.Target = known ?? item.Target.NeedsReselect();
+            }
         }
 
         private Dictionary<string, HashSet<string>> GetScopedPatchGroupNames(HashSet<string> channelResourceKeys)
@@ -3214,7 +3224,8 @@ namespace dvmconsole
 
         /// <summary>
         /// Adds the mode and timeslot to targets saved without them, when only one channel can be meant. An RX-only channel
-        /// counts, because it may have been the target before it became RX-only.
+        /// counts, because it may have been the target before it became RX-only. If several match, the user must choose, even
+        /// if one is removed from the codeplug later.
         /// </summary>
         public void IdentifyToneTargets(IEnumerable<Codeplug.Channel> channels)
         {
@@ -3230,10 +3241,10 @@ namespace dvmconsole
                 .Where(config => config != null && config.Target.IsKeyOnly))
             {
                 List<(ToneTarget Target, bool CanTransmit)> matches = targets[config.Target.ResourceKey].ToList();
-                if (matches.Count != 1 || !matches[0].CanTransmit)
+                if (matches.Count == 0 || (matches.Count == 1 && !matches[0].CanTransmit))
                     continue;
 
-                config.Target = matches[0].Target;
+                config.Target = matches.Count == 1 ? matches[0].Target : config.Target.NeedsReselect();
                 changed = true;
             }
 

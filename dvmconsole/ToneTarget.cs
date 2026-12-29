@@ -49,6 +49,12 @@ namespace dvmconsole
         [JsonIgnore]
         public bool IsKeyOnly => Mode == null && Timeslot == 0;
 
+        /// <summary>
+        /// Returns a target for the same talkgroup that matches no channel until the user chooses again, even if the
+        /// codeplug later leaves only one.
+        /// </summary>
+        public ToneTarget NeedsReselect() => this with { Mode = null, Timeslot = -1 };
+
         /// <summary>True when the mode, and the timeslot for DMR, are valid.</summary>
         [JsonIgnore]
         public bool IsComplete => Mode != null && Enum.IsDefined(Mode.Value) &&
