@@ -5338,6 +5338,9 @@ namespace dvmconsole
             if (isReadingCodeplug || isReloadingResources || isShuttingDown)
                 return;
 
+            // An unfinished member edit must be saved before an import, not over it.
+            patchGroupsWindow?.EndMemberEdit(commitChanges: true);
+
             SettingsTransferWindow settingsTransferWindow = new SettingsTransferWindow(
                 settingsManager,
                 ApplyImportedSettingsToRuntime,
@@ -5470,6 +5473,9 @@ namespace dvmconsole
 
         private Task ApplyImportedSettingsToRuntime(Codeplug candidate)
         {
+            // The imported groups are already saved.
+            patchGroupsWindow?.EndMemberEdit(commitChanges: false);
+
             // A partial settings import must not reopen a changed or missing file on disk.
             if (candidate == null && !string.IsNullOrWhiteSpace(settingsManager.LastCodeplugPath))
                 candidate = Codeplug;
