@@ -97,8 +97,8 @@ namespace dvmconsole
             }
             if (!down || keyboardPttDown.ContainsKey(key))
                 return;
-            // Ignore label input until key release, including repeats after closing the dialog.
-            if (editingRegionLabel)
+            // Reserve Esc for the focused console and suppress label input through key-up.
+            if (editingRegionLabel || (key == Keys.Escape && (IsActive || patchGroupsWindow?.IsActive == true)))
             {
                 ignoredHeldPttKeys.Add(key);
                 StartKeyboardPttWatchdog();
@@ -181,17 +181,26 @@ namespace dvmconsole
             ignoredHeldPttKeys.Clear();
         }
 
-        private void ReleaseKeyboardPttSlots()
+        private void ReleaseKeyboardPttSlots(bool keepHeldInputs = false)
         {
-            CancelKeyboardPttWatchdog();
+            // Esc must not let a key repeat start a new transmission before key-up.
+            if (!keepHeldInputs)
+                CancelKeyboardPttWatchdog();
             foreach (int slot in keyboardPttTargets.Keys.ToArray())
                 ReleaseKeyboardPttSlot(slot);
         }
 
-        private void ReleaseAllOperatorPttInputs()
+        private void ReleaseAllOperatorPttInputs(bool keepHeldInputs = false)
         {
-            ResetConsoleGpioInputs(clearToggle: true);
-            ReleaseKeyboardPttSlots();
+            if (keepHeldInputs)
+            {
+                // Preserve the GPIO edge tracker and independent RX mute controls.
+                foreach (int input in gpioPttTargets.Keys.ToArray())
+                    ReleaseConsoleGpioInput(input);
+            }
+            else
+                ResetConsoleGpioInputs(clearToggle: true);
+            ReleaseKeyboardPttSlots(keepHeldInputs);
             globalMousePttTargets.Clear();
             globalPttState = false;
             foreach (ChannelBox card in GetPttResourceCards())

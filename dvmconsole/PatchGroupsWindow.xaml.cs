@@ -646,6 +646,18 @@ namespace dvmconsole
             UpdateAllContextVisualStates();
         }
 
+        /// <summary>Unkey patch and multi-select buttons without changing group membership or forwarding.</summary>
+        internal void ReleaseAllPtt()
+        {
+            foreach (PatchTabContext context in tabContexts.Values.Where(context => context.IsPttActive))
+            {
+                context.IsPttActive = false;
+                context.IsPttTimedOut = false;
+                UpdateContextVisualState(context);
+                RaisePatchPttStateChanged(context, false);
+            }
+        }
+
         /// <summary>
         /// Toggles the patch PTT button icon between active and inactive states.
         /// </summary>
