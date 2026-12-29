@@ -214,9 +214,19 @@ namespace dvmconsole
         /// <param name="contextKey"></param>
         public void SetMembershipContext(string contextKey)
         {
-            // Save an unfinished edit under the codeplug it was made in.
-            DeactivateAllContexts(commitChanges: true);
+            // Save an unfinished edit under the codeplug it was made in. Without one, the saved groups may be newer.
+            DeactivateAllContexts(commitChanges: IsAnyGroupEditing);
             membershipContextKey = contextKey ?? string.Empty;
+        }
+
+        /// <summary>
+        /// Ends an unfinished member edit, if there is one.
+        /// </summary>
+        /// <param name="commitChanges">Whether to save the edited members.</param>
+        public void EndMemberEdit(bool commitChanges)
+        {
+            if (IsAnyGroupEditing)
+                DeactivateAllContexts(commitChanges);
         }
 
         /// <summary>
