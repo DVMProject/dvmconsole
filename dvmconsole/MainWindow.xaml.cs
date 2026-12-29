@@ -3076,17 +3076,19 @@ namespace dvmconsole
         /// </summary>
         private bool IsUnclearToneTarget(ToneTarget target)
         {
-            List<ToneTarget> channels = GetToneTargetsSharingKey(target);
-            return channels.Count > 0 && channels.Count(target.Covers) != 1;
+            List<ToneTarget> transmitChannels = GetToneTargetsSharingKey(target, includeRxOnly: false);
+            // An RX-only channel may be the one that was meant, so it counts as a match but is never sent to.
+            return transmitChannels.Count > 0 &&
+                (GetToneTargetsSharingKey(target, includeRxOnly: true).Count(target.Covers) != 1 || !transmitChannels.Any(target.Covers));
         }
 
         /// <summary>
-        /// Returns the distinct TX-capable channels that use a target's system and talkgroup.
+        /// Returns the distinct channels that use a target's system and talkgroup.
         /// </summary>
-        private List<ToneTarget> GetToneTargetsSharingKey(ToneTarget target)
+        private List<ToneTarget> GetToneTargetsSharingKey(ToneTarget target, bool includeRxOnly)
         {
             return GetConfiguredChannels()
-                .Where(channel => !channel.RxOnly)
+                .Where(channel => includeRxOnly || !channel.RxOnly)
                 .Select(ToneTarget.For)
                 .Distinct()
                 .Where(channel => channel.ResourceKey.Length > 0 && channel.ResourceKey == target.ResourceKey)
@@ -3099,7 +3101,7 @@ namespace dvmconsole
         private string DescribeToneTarget(ChannelBox channel)
         {
             ToneTarget target = ToneTarget.For(channel.ConfiguredChannel);
-            string mode = GetToneTargetsSharingKey(target).Count < 2 ? string.Empty :
+            string mode = GetToneTargetsSharingKey(target, includeRxOnly: true).Count < 2 ? string.Empty :
                 $" / {target.Mode}{(target.Timeslot > 0 ? $" TS{target.Timeslot}" : string.Empty)}";
             return $"{channel.ChannelName} ({channel.ResourceSystemName} TG {channel.DstId}{mode})";
         }

@@ -46,6 +46,7 @@ namespace dvmconsole
         public const string ALERT_TONE_SCHEDULE_MODE_ONCE = "once";
         public const string ALERT_TONE_SCHEDULE_MODE_RECURRING = "recurring";
         public const double ALERT_TONE_SCHEDULE_MIN_REPEAT_MINUTES = 1.0;
+        private const double ALERT_TONE_IMPORT_OFFSET = 60.0;
         public const double AUDIO_INPUT_GAIN_MIN = 0.25;
         public const double AUDIO_INPUT_GAIN_MAX = 3.0;
         public const double AUDIO_INPUT_EQ_GAIN_DB_MIN = -12.0;
@@ -1229,6 +1230,8 @@ namespace dvmconsole
                             normalizedScope.AlertToneIds.Add(schedule.AlertToneId.Trim());
                     }
                 }
+                if (scopedTransfer && selectedCategories.Any(category => category.Id == "alerts"))
+                    candidate.SeparateConflictingAlertTones(transferFile.Settings, normalizedScope);
                 foreach (string propertyName in selectedCategories.SelectMany(c => c.PropertyNames).Distinct(StringComparer.OrdinalIgnoreCase))
                 {
                     if (!transferFile.Settings.TryGetValue(propertyName, StringComparison.OrdinalIgnoreCase, out JToken token))
@@ -1662,15 +1665,73 @@ namespace dvmconsole
                 .ToList();
         }
 
+        /// <summary>
+        /// Gives an imported tone its own ID when it has a different audio file from a tone here that is also used outside
+        /// the selected zones, so the import cannot change what the others play.
+        /// </summary>
+        private void SeparateConflictingAlertTones(JObject settings, SettingsTransferScope scope)
+        {
+            if (!settings.TryGetValue(nameof(AlertTones), StringComparison.OrdinalIgnoreCase, out JToken tonesToken))
+                return;
+
+            bool SameText(string left, string right) => string.Equals(left?.Trim(), right?.Trim(), StringComparison.OrdinalIgnoreCase);
+
+            List<AlertToneConfig> incoming = (tonesToken.ToObject<List<AlertToneConfig>>() ?? new List<AlertToneConfig>())
+                .Where(tone => tone != null).ToList();
+            List<AlertToneScheduleConfig> schedules = settings.TryGetValue(nameof(AlertToneSchedules), StringComparison.OrdinalIgnoreCase, out JToken schedulesToken)
+                ? schedulesToken.ToObject<List<AlertToneScheduleConfig>>()
+                : null;
+            HashSet<string> zoneNames = BuildScopeSet(scope.ZoneNames);
+            HashSet<string> usedElsewhere = GetAlertToneIdsUsedElsewhere(AlertToneSchedules, scope);
+            HashSet<string> importedIds = BuildScopeSet(FilterAlertTonesByScope(incoming, scope).Select(tone => tone.Id));
+
+            bool changed = false;
+            foreach (AlertToneConfig tone in incoming.Where(tone => tone.Id != null && importedIds.Contains(tone.Id.Trim())).ToList())
+            {
+                AlertToneConfig existing = AlertTones?.FirstOrDefault(item => item != null && SameText(item.Id, tone.Id))?.Copy();
+                if (existing == null || SameText(existing.FilePath, tone.FilePath) ||
+                    !(existing.ToneboardTabs.Count > 0 || usedElsewhere.Contains(existing.Id) || existing.MainTabs.Keys.Any(name => !zoneNames.Contains(name))))
+                    continue;
+
+                // Importing the same file again updates the copy made the first time.
+                AlertToneConfig earlier = AlertTones.FirstOrDefault(item => item != null && SameText(item.FilePath, tone.FilePath) &&
+                    SameText(item.DisplayName, tone.DisplayName) && !incoming.Any(other => SameText(other.Id, item.Id)));
+                string sharedId = tone.Id;
+                tone.Id = earlier?.Id ?? Guid.NewGuid().ToString("N");
+                tone.MainTabs = tone.Copy().MainTabs.Where(tab => zoneNames.Contains(tab.Key)).ToDictionary(tab => tab.Key, tab => tab.Value);
+                tone.ToneboardTabs = earlier?.ToneboardTabs ?? new List<string>();
+                scope.AlertToneIds.Add(tone.Id);
+                foreach (AlertToneScheduleConfig schedule in (schedules ?? new List<AlertToneScheduleConfig>())
+                    .Where(schedule => schedule != null && SameText(schedule.AlertToneId, sharedId)))
+                    schedule.AlertToneId = tone.Id;
+                changed = true;
+            }
+
+            if (!changed)
+                return;
+
+            tonesToken.Replace(JToken.FromObject(incoming));
+            if (schedules != null)
+                schedulesToken.Replace(JToken.FromObject(schedules));
+        }
+
+        /// <summary>
+        /// Returns the tones used by announcements that an import of the selected zones may leave in place.
+        /// </summary>
+        private static HashSet<string> GetAlertToneIdsUsedElsewhere(IEnumerable<AlertToneScheduleConfig> schedules, SettingsTransferScope scope)
+        {
+            return BuildScopeSet((schedules ?? Enumerable.Empty<AlertToneScheduleConfig>())
+                .Where(schedule => schedule != null && (!IsToneTargetInScope(schedule, scope) || !schedule.Target.IsComplete))
+                .Select(schedule => schedule.AlertToneId));
+        }
+
         private static List<AlertToneConfig> MergeAlertTonesByScope(
             IEnumerable<AlertToneConfig> current,
             IEnumerable<AlertToneConfig> incoming,
             IEnumerable<AlertToneScheduleConfig> currentSchedules,
             SettingsTransferScope scope)
         {
-            HashSet<string> usedElsewhere = BuildScopeSet((currentSchedules ?? Enumerable.Empty<AlertToneScheduleConfig>())
-                .Where(schedule => !IsToneTargetInScope(schedule, scope) || !schedule.Target.IsComplete)
-                .Select(schedule => schedule?.AlertToneId));
+            HashSet<string> usedElsewhere = GetAlertToneIdsUsedElsewhere(currentSchedules, scope);
             HashSet<string> zoneNames = BuildScopeSet(scope.ZoneNames);
             List<AlertToneConfig> scopedTones = FilterAlertTonesByScope(incoming, scope);
             var merged = new List<AlertToneConfig>(scopedTones);
@@ -1691,10 +1752,29 @@ namespace dvmconsole
                     foreach (var tab in existing.MainTabs)
                         replacement.MainTabs.TryAdd(tab.Key, tab.Value);
                 }
-                else if (existing.MainTabs.Count > 0 || existing.ToneboardTabs.Count > 0 || usedElsewhere.Contains(existing.Id))
+                else if (existing.MainTabs.Count > 0 || existing.ToneboardTabs.Count > 0)
                     merged.Add(existing.Copy());
+                else if (usedElsewhere.Contains(existing.Id))
+                {
+                    // Another zone's announcement needs it, so leave it on its tabs, clear of any imported tone.
+                    AlertToneConfig kept = tone.Copy();
+                    foreach (var tab in kept.MainTabs)
+                    {
+                        while (scopedTones.Any(item => item.MainTabs.TryGetValue(tab.Key, out ChannelPosition position) &&
+                            position.X == tab.Value.X && position.Y == tab.Value.Y))
+                            tab.Value.Y += ALERT_TONE_IMPORT_OFFSET;
+                    }
+                    merged.Add(kept);
+                }
             }
-            return merged;
+
+            // The alert tone manager cannot save while a tone has no tab.
+            foreach (AlertToneConfig tone in merged.Where(tone => tone.MainTabs.Count == 0 && tone.ToneboardTabs.Count == 0))
+            {
+                if (scope.ZoneNames.Count > 0)
+                    tone.MainTabs[scope.ZoneNames[0]] = new ChannelPosition { X = 20, Y = 20 };
+            }
+            return merged.Select(tone => tone.Copy()).ToList();
         }
 
         /// <summary>
@@ -3133,15 +3213,15 @@ namespace dvmconsole
         }
 
         /// <summary>
-        /// Adds the mode and timeslot to targets saved without them, when only one TX-capable channel can be meant.
+        /// Adds the mode and timeslot to targets saved without them, when only one channel can be meant. An RX-only channel
+        /// counts, because it may have been the target before it became RX-only.
         /// </summary>
         public void IdentifyToneTargets(IEnumerable<Codeplug.Channel> channels)
         {
-            ILookup<string, ToneTarget> targets = (channels ?? Enumerable.Empty<Codeplug.Channel>())
-                .Where(channel => !channel.RxOnly)
-                .Select(ToneTarget.For)
-                .Distinct()
-                .ToLookup(target => target.ResourceKey);
+            ILookup<string, (ToneTarget Target, bool CanTransmit)> targets = (channels ?? Enumerable.Empty<Codeplug.Channel>())
+                .GroupBy(ToneTarget.For)
+                .Select(group => (Target: group.Key, CanTransmit: group.Any(channel => !channel.RxOnly)))
+                .ToLookup(item => item.Target.ResourceKey);
 
             bool changed = false;
             foreach (ToneTargetConfig config in (AlertToneSchedules ?? new List<AlertToneScheduleConfig>())
@@ -3149,11 +3229,11 @@ namespace dvmconsole
                 .Concat(DtmfPresets ?? new List<DtmfPresetConfig>())
                 .Where(config => config != null && config.Target.IsKeyOnly))
             {
-                List<ToneTarget> matches = targets[config.Target.ResourceKey].ToList();
-                if (matches.Count != 1)
+                List<(ToneTarget Target, bool CanTransmit)> matches = targets[config.Target.ResourceKey].ToList();
+                if (matches.Count != 1 || !matches[0].CanTransmit)
                     continue;
 
-                config.Target = matches[0];
+                config.Target = matches[0].Target;
                 changed = true;
             }
 
