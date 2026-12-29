@@ -196,8 +196,8 @@
                                         <DataTemplate>
                                             <ComboBox ItemsSource="{Binding DataContext.TargetResources, RelativeSource={RelativeSource AncestorType=Window}}"
                                                       DisplayMemberPath="DisplayName"
-                                                      SelectedValuePath="Key"
-                                                      SelectedValue="{Binding TargetResourceKey, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                                                      SelectedValuePath="Target"
+                                                      SelectedValue="{Binding Target, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
                                         </DataTemplate>
                                     </DataGridTemplateColumn.CellTemplate>
                                 </DataGridTemplateColumn>

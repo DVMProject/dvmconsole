@@ -209,7 +209,8 @@ namespace dvmconsole
                 IsEnabled = false;
                 SettingsManager.SettingsTransferScope zoneScope = GetSelectedZoneScope();
                 List<string> skippedPatches = new List<string>();
-                List<string> importedCategories = settingsManager.ImportSettingsTransfer(dialog.FileName, selectedCategories, zoneScope, skippedPatches, out Codeplug codeplug);
+                List<string> importedCategories = settingsManager.ImportSettingsTransfer(dialog.FileName, selectedCategories, zoneScope, skippedPatches,
+                    out Codeplug codeplug, zoneScopeFactory);
                 if (importedCallback != null)
                     await importedCallback(codeplug);
                 string scopeText = zoneScope?.HasScope == true

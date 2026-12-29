@@ -43,6 +43,8 @@ Global settings are intentionally skipped during a zone-scoped transfer so an im
 
 During a zone-scoped import, a patch is left unchanged if some of its current members are not selected and the imported patch has a different one-way source or direction. Console lists the patches it skipped. To replace one, select the zones of all its current members and import again.
 
+If channels in different zones share a talkgroup, a zone-scoped import only replaces the timed announcements and QCII/DTMF presets for the channels in the selected zones. If an imported alert tone has a different audio file from one also used outside those zones, it is added as a separate tone.
+
 On import, only the selected categories are replaced. The console reloads the current codeplug/widgets after import so layout and routing changes take effect immediately.
 
 ---

@@ -104,7 +104,7 @@ namespace dvmconsole
         public sealed class TonePresetManagerItem : INotifyPropertyChanged
         {
             private string displayName = string.Empty;
-            private string targetResourceKey = string.Empty;
+            private ToneTarget target = ToneTarget.None;
             public string Id { get; set; } = Guid.NewGuid().ToString("N");
             public ObservableCollection<TonePresetStepItem> Steps { get; } = new ObservableCollection<TonePresetStepItem>();
 
@@ -121,17 +121,17 @@ namespace dvmconsole
                 }
             }
 
-            public string TargetResourceKey
+            public ToneTarget Target
             {
-                get => targetResourceKey;
+                get => target;
                 set
                 {
-                    string normalizedValue = value?.Trim() ?? string.Empty;
-                    if (targetResourceKey == normalizedValue)
+                    // A list without the saved channel reports null; that must not clear the saved target.
+                    if (value == null || target == value)
                         return;
 
-                    targetResourceKey = normalizedValue;
-                    PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(TargetResourceKey)));
+                    target = value;
+                    PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Target)));
                 }
             }
 
@@ -140,7 +140,7 @@ namespace dvmconsole
 
         public sealed class TonePresetTargetItem
         {
-            public string Key { get; set; } = string.Empty;
+            public ToneTarget Target { get; set; } = ToneTarget.None;
             public string DisplayName { get; set; } = string.Empty;
             public IReadOnlyList<ChannelBox> Channels { get; set; } = Array.Empty<ChannelBox>();
             public bool ClearPageStateAfterSend { get; set; }
@@ -181,7 +181,7 @@ namespace dvmconsole
 
                 selectedTarget = value;
                 if (selectedPreset != null && selectedTarget != null)
-                    selectedPreset.TargetResourceKey = selectedTarget.Key;
+                    selectedPreset.Target = selectedTarget.Target;
 
                 PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(SelectedTarget)));
             }
@@ -229,7 +229,7 @@ namespace dvmconsole
             {
                 Id = Guid.NewGuid().ToString("N"),
                 DisplayName = "New Tone Preset",
-                TargetResourceKey = SelectedTarget?.Key ?? string.Empty
+                Target = SelectedTarget?.Target
             };
             item.Steps.Add(new TonePresetStepItem { Kind = "Tone", FrequencyHz = 1000, DurationSeconds = 1 });
 
@@ -432,7 +432,7 @@ namespace dvmconsole
             {
                 Id = string.IsNullOrWhiteSpace(preset.Id) ? Guid.NewGuid().ToString("N") : preset.Id,
                 DisplayName = string.IsNullOrWhiteSpace(preset.DisplayName) ? "Tone Preset" : preset.DisplayName.Trim(),
-                TargetResourceKey = preset.TargetResourceKey
+                Target = preset.Target
             };
 
             foreach (TonePresetStepItem step in steps)
@@ -447,7 +447,7 @@ namespace dvmconsole
             {
                 Id = string.IsNullOrWhiteSpace(config?.Id) ? Guid.NewGuid().ToString("N") : config.Id,
                 DisplayName = string.IsNullOrWhiteSpace(config?.DisplayName) ? "Tone Preset" : config.DisplayName,
-                TargetResourceKey = config?.TargetResourceKey ?? string.Empty
+                Target = config?.Target
             };
 
             foreach (SettingsManager.TonePresetStep step in config?.Steps ?? new List<SettingsManager.TonePresetStep>())
@@ -470,10 +470,9 @@ namespace dvmconsole
             if (preset == null)
                 return Targets.FirstOrDefault();
 
-            if (!string.IsNullOrWhiteSpace(preset.TargetResourceKey))
+            if (preset.Target.ResourceKey.Length > 0)
             {
-                return Targets.FirstOrDefault(target =>
-                    string.Equals(target.Key, preset.TargetResourceKey, StringComparison.OrdinalIgnoreCase));
+                return Targets.FirstOrDefault(target => target.Target == preset.Target);
             }
 
             return selectedTarget ?? Targets.FirstOrDefault();
@@ -485,7 +484,7 @@ namespace dvmconsole
             {
                 Id = Guid.NewGuid().ToString("N"),
                 DisplayName = GetUniquePresetName(importedPreset?.DisplayName),
-                TargetResourceKey = SelectedTarget?.Key ?? selectedPreset?.TargetResourceKey ?? string.Empty
+                Target = SelectedTarget?.Target ?? selectedPreset?.Target
             };
 
             foreach (ImportedTonePresetStep importedStep in importedPreset?.Steps ?? new List<ImportedTonePresetStep>())

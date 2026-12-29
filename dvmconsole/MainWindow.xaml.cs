@@ -205,6 +205,9 @@ namespace dvmconsole
         private readonly HashSet<PendingAlertToneSend> pendingAlertToneSends = new HashSet<PendingAlertToneSend>();
         private System.Windows.Threading.DispatcherTimer alertToneScheduleTimer;
         private bool alertToneScheduleCheckInProgress;
+        private readonly Dictionary<string, string> unclearAnnouncements = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        private readonly HashSet<string> shownUnclearAnnouncements = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        private bool showingUnclearAnnouncements;
 
         private bool selectAll = false;
         private const double RESOURCE_TAB_HEIGHT = 36.0;
@@ -3042,7 +3045,17 @@ namespace dvmconsole
                     continue;
                 }
 
-                if (IsHiddenResourceTarget(schedule.TargetResourceKey))
+                // Nobody may be watching an announcement go out, so never guess between channels.
+                if (IsUnclearToneTarget(schedule.Target))
+                {
+                    AdvanceAlertToneSchedule(schedule, nowLocal);
+                    settingsManager.SaveAlertToneScheduleConfigs(schedules);
+                    Log.WriteWarning($"Timed announcement '{schedule.DisplayName}' skipped because its saved target does not identify one channel ({schedule.TargetResourceKey}).");
+                    ReportUnclearAnnouncement(schedule);
+                    continue;
+                }
+
+                if (IsHiddenResourceTarget(schedule.Target))
                 {
                     AdvanceAlertToneSchedule(schedule, nowLocal);
                     settingsManager.SaveAlertToneScheduleConfigs(schedules);
@@ -3050,7 +3063,7 @@ namespace dvmconsole
                     continue;
                 }
 
-                ChannelBox targetChannel = FindAlertToneScheduleTarget(schedule.TargetResourceKey);
+                ChannelBox targetChannel = FindAlertToneScheduleTarget(schedule.Target);
                 if (targetChannel == null)
                 {
                     schedule.Enabled = false;
@@ -3076,7 +3089,7 @@ namespace dvmconsole
                     if (current != null && current.LastRunUtc == schedule.LastRunUtc &&
                         current.NextRunLocal == schedule.NextRunLocal && current.Enabled == schedule.Enabled &&
                         current.Mode == schedule.Mode && current.RepeatMinutes == schedule.RepeatMinutes &&
-                        current.AlertToneId == schedule.AlertToneId && current.TargetResourceKey == schedule.TargetResourceKey)
+                        current.AlertToneId == schedule.AlertToneId && current.Target == schedule.Target)
                     {
                         current.Enabled = false;
                         settingsManager.SaveAlertToneScheduleConfigs(schedules);
@@ -3086,25 +3099,103 @@ namespace dvmconsole
             }
         }
 
-        private bool IsHiddenResourceTarget(string targetResourceKey)
+        /// <summary>
+        /// Checks whether a saved target's talkgroup is configured for transmit but does not identify one channel.
+        /// </summary>
+        private bool IsUnclearToneTarget(ToneTarget target)
         {
-            if (string.IsNullOrWhiteSpace(targetResourceKey) || Codeplug?.Zones == null)
+            List<ToneTarget> transmitChannels = GetToneTargetsSharingKey(target, includeRxOnly: false);
+            // An RX-only channel may be the one that was meant, so it counts as a match but is never sent to.
+            return transmitChannels.Count > 0 &&
+                (GetToneTargetsSharingKey(target, includeRxOnly: true).Count(target.Covers) != 1 || !transmitChannels.Any(target.Covers));
+        }
+
+        /// <summary>
+        /// Returns the distinct channels that use a target's system and talkgroup.
+        /// </summary>
+        private List<ToneTarget> GetToneTargetsSharingKey(ToneTarget target, bool includeRxOnly)
+        {
+            return GetConfiguredChannels()
+                .Where(channel => includeRxOnly || !channel.RxOnly)
+                .Select(ToneTarget.For)
+                .Distinct()
+                .Where(channel => channel.ResourceKey.Length > 0 && channel.ResourceKey == target.ResourceKey)
+                .ToList();
+        }
+
+        /// <summary>
+        /// Names a channel for the tone target lists, adding the mode only when another channel shares its talkgroup.
+        /// </summary>
+        private string DescribeToneTarget(ChannelBox channel)
+        {
+            ToneTarget target = ToneTarget.For(channel.ConfiguredChannel);
+            string mode = GetToneTargetsSharingKey(target, includeRxOnly: true).Count < 2 ? string.Empty :
+                $" / {target.Mode}{(target.Timeslot > 0 ? $" TS{target.Timeslot}" : string.Empty)}";
+            return $"{channel.ChannelName} ({channel.ResourceSystemName} TG {channel.DstId}{mode})";
+        }
+
+        /// <summary>
+        /// Queues a skipped announcement for the popup without holding up the scheduler.
+        /// </summary>
+        private void ReportUnclearAnnouncement(SettingsManager.AlertToneScheduleConfig schedule)
+        {
+            if (shownUnclearAnnouncements.Contains(schedule.Id))
+                return;
+
+            unclearAnnouncements[schedule.Id] = schedule.DisplayName;
+            if (!showingUnclearAnnouncements)
+                Dispatcher.BeginInvoke(new Action(ShowUnclearAnnouncements));
+        }
+
+        /// <summary>
+        /// Shows one popup at a time, so a recurring announcement cannot stack them on an unattended console.
+        /// </summary>
+        private void ShowUnclearAnnouncements()
+        {
+            if (showingUnclearAnnouncements)
+                return;
+
+            showingUnclearAnnouncements = true;
+            try
+            {
+                while (unclearAnnouncements.Count > 0 && !isShuttingDown)
+                {
+                    string names = string.Join(Environment.NewLine, unclearAnnouncements.Values.Select(name => $"- {name}"));
+                    shownUnclearAnnouncements.UnionWith(unclearAnnouncements.Keys);
+                    unclearAnnouncements.Clear();
+                    MessageBox.Show("These timed announcements were not sent because their saved target does not identify one channel:" +
+                        $"{Environment.NewLine}{Environment.NewLine}{names}{Environment.NewLine}{Environment.NewLine}" +
+                        "Open Manage Custom Alert Tones, choose the resource again on the Timed Announcements tab, and save.",
+                        "Timed Announcements", MessageBoxButton.OK, MessageBoxImage.Warning);
+                    shownUnclearAnnouncements.Clear();
+                }
+            }
+            finally
+            {
+                shownUnclearAnnouncements.Clear();
+                showingUnclearAnnouncements = false;
+            }
+        }
+
+        private bool IsHiddenResourceTarget(ToneTarget target)
+        {
+            if (Codeplug?.Zones == null)
                 return false;
 
             HashSet<string> hiddenZoneNames = GetHiddenResourceZoneSet();
-            return GetHiddenZoneChannelKeys(hiddenZoneNames).Contains(targetResourceKey.Trim());
+            return Codeplug.Zones
+                .Where(zone => IsZoneHidden(zone, hiddenZoneNames))
+                .SelectMany(zone => zone.Channels ?? new List<Codeplug.Channel>())
+                .Any(channel => target.Covers(ToneTarget.For(channel)));
         }
 
-        private ChannelBox FindAlertToneScheduleTarget(string targetResourceKey)
+        private ChannelBox FindAlertToneScheduleTarget(ToneTarget target)
         {
-            if (string.IsNullOrWhiteSpace(targetResourceKey))
-                return null;
-
             return GetAllCanvases()
                 .SelectMany(canvas => canvas.Children.OfType<ChannelBox>())
                 .FirstOrDefault(channel =>
                     IsAlertToneScheduleTargetEligible(channel) &&
-                    string.Equals(BuildChannelSelectionKey(channel), targetResourceKey, StringComparison.OrdinalIgnoreCase));
+                    target.Covers(ToneTarget.For(channel.ConfiguredChannel)));
         }
 
         private static void AdvanceAlertToneSchedule(SettingsManager.AlertToneScheduleConfig schedule, DateTime nowLocal)
@@ -5370,7 +5461,8 @@ namespace dvmconsole
 
             SettingsManager.SettingsTransferScope scope = new SettingsManager.SettingsTransferScope
             {
-                ZoneNames = selectedZoneNames.ToList()
+                ZoneNames = selectedZoneNames.ToList(),
+                ToneTargets = new List<ToneTarget>()
             };
 
             if (Codeplug?.Zones == null || selectedZoneNames.Count == 0)
@@ -5388,6 +5480,7 @@ namespace dvmconsole
                     string resourceKey = ResourceIdentity.Build(channel.System, channel.Tgid);
                     if (!string.IsNullOrWhiteSpace(resourceKey))
                         scope.ChannelResourceKeys.Add(resourceKey);
+                    scope.ToneTargets.Add(ToneTarget.For(channel));
                 }
 
                 foreach (Codeplug.WebStream stream in zone.WebStreams ?? new List<Codeplug.WebStream>())
@@ -5685,15 +5778,11 @@ namespace dvmconsole
             return GetAllCanvases()
                 .SelectMany(canvas => canvas.Children.OfType<ChannelBox>())
                 .Where(IsAlertToneScheduleTargetEligible)
-                .GroupBy(BuildChannelSelectionKey, StringComparer.OrdinalIgnoreCase)
-                .Select(group =>
+                .GroupBy(channel => ToneTarget.For(channel.ConfiguredChannel))
+                .Select(group => new AlertToneManagerWindow.AlertToneTargetItem
                 {
-                    ChannelBox channel = group.First();
-                    return new AlertToneManagerWindow.AlertToneTargetItem
-                    {
-                        Key = group.Key,
-                        DisplayName = $"{channel.ChannelName} ({channel.ResourceSystemName} TG {channel.DstId})"
-                    };
+                    Target = group.Key,
+                    DisplayName = DescribeToneTarget(group.First())
                 })
                 .OrderBy(target => target.DisplayName, StringComparer.OrdinalIgnoreCase)
                 .ToList();
@@ -5713,7 +5802,7 @@ namespace dvmconsole
                 Id = string.IsNullOrWhiteSpace(item?.Id) ? Guid.NewGuid().ToString("N") : item.Id,
                 DisplayName = string.IsNullOrWhiteSpace(item?.DisplayName) ? "Timed Announcement" : item.DisplayName.Trim(),
                 AlertToneId = item?.AlertToneId ?? string.Empty,
-                TargetResourceKey = item?.TargetResourceKey ?? string.Empty,
+                Target = item?.Target,
                 Enabled = item?.Enabled ?? true,
                 Mode = item?.Mode ?? SettingsManager.ALERT_TONE_SCHEDULE_MODE_ONCE,
                 NextRunLocal = item?.NextRunLocal ?? DateTime.Now.AddMinutes(5),
@@ -5773,7 +5862,6 @@ namespace dvmconsole
                 targets.Add(new TonePresetManagerWindow.TonePresetTargetItem
                 {
                     DisplayName = $"Page-selected resources ({pageSelectedChannels.Count})",
-                    Key = string.Empty,
                     Channels = pageSelectedChannels,
                     ClearPageStateAfterSend = true
                 });
@@ -5783,8 +5871,8 @@ namespace dvmconsole
             {
                 targets.Add(new TonePresetManagerWindow.TonePresetTargetItem
                 {
-                    Key = BuildChannelSelectionKey(channel),
-                    DisplayName = $"{channel.ChannelName} ({channel.ResourceSystemName} TG {channel.DstId})",
+                    Target = ToneTarget.For(channel.ConfiguredChannel),
+                    DisplayName = DescribeToneTarget(channel),
                     Channels = new List<ChannelBox> { channel },
                     ClearPageStateAfterSend = false
                 });
@@ -5829,7 +5917,7 @@ namespace dvmconsole
             {
                 Id = string.IsNullOrWhiteSpace(item?.Id) ? Guid.NewGuid().ToString("N") : item.Id,
                 DisplayName = string.IsNullOrWhiteSpace(item?.DisplayName) ? "Tone Preset" : item.DisplayName.Trim(),
-                TargetResourceKey = item?.TargetResourceKey ?? string.Empty,
+                Target = item?.Target,
                 Steps = steps
                     .Where(step => step != null)
                     .Select(step => new SettingsManager.TonePresetStep
@@ -5875,7 +5963,6 @@ namespace dvmconsole
                 targets.Add(new DtmfPresetManagerWindow.DtmfPresetTargetItem
                 {
                     DisplayName = $"Page-selected resources ({pageSelectedChannels.Count})",
-                    Key = string.Empty,
                     Channels = pageSelectedChannels,
                     ClearPageStateAfterSend = true
                 });
@@ -5885,8 +5972,8 @@ namespace dvmconsole
             {
                 targets.Add(new DtmfPresetManagerWindow.DtmfPresetTargetItem
                 {
-                    Key = BuildChannelSelectionKey(channel),
-                    DisplayName = $"{channel.ChannelName} ({channel.ResourceSystemName} TG {channel.DstId})",
+                    Target = ToneTarget.For(channel.ConfiguredChannel),
+                    DisplayName = DescribeToneTarget(channel),
                     Channels = new List<ChannelBox> { channel },
                     ClearPageStateAfterSend = false
                 });
@@ -5923,7 +6010,7 @@ namespace dvmconsole
             {
                 Id = string.IsNullOrWhiteSpace(item?.Id) ? Guid.NewGuid().ToString("N") : item.Id,
                 DisplayName = string.IsNullOrWhiteSpace(item?.DisplayName) ? "DTMF Preset" : item.DisplayName.Trim(),
-                TargetResourceKey = item?.TargetResourceKey ?? string.Empty,
+                Target = item?.Target,
                 Steps = steps
                     .Where(step => step != null)
                     .Select(step => new SettingsManager.DtmfPresetStep
@@ -7135,6 +7222,7 @@ namespace dvmconsole
 
             settingsManager.PruneHiddenResourceZones(Codeplug?.Zones?.Select(z => z.Name) ?? Enumerable.Empty<string>());
             settingsManager.PruneResourceSettings(validChannelNames, validTalkgroupIds, validSystemNames, validWebStreamNames, validSelectableEncryptionKeys, validResourceKeys);
+            settingsManager.IdentifyToneTargets(channels);
         }
 
         /// <summary>

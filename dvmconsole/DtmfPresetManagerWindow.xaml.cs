@@ -106,7 +106,7 @@ namespace dvmconsole
         public sealed class DtmfPresetManagerItem : INotifyPropertyChanged
         {
             private string displayName = string.Empty;
-            private string targetResourceKey = string.Empty;
+            private ToneTarget target = ToneTarget.None;
             public string Id { get; set; } = Guid.NewGuid().ToString("N");
             public ObservableCollection<DtmfPresetStepItem> Steps { get; } = new ObservableCollection<DtmfPresetStepItem>();
 
@@ -123,17 +123,17 @@ namespace dvmconsole
                 }
             }
 
-            public string TargetResourceKey
+            public ToneTarget Target
             {
-                get => targetResourceKey;
+                get => target;
                 set
                 {
-                    string normalizedValue = value?.Trim() ?? string.Empty;
-                    if (targetResourceKey == normalizedValue)
+                    // A list without the saved channel reports null; that must not clear the saved target.
+                    if (value == null || target == value)
                         return;
 
-                    targetResourceKey = normalizedValue;
-                    PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(TargetResourceKey)));
+                    target = value;
+                    PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Target)));
                 }
             }
 
@@ -142,7 +142,7 @@ namespace dvmconsole
 
         public sealed class DtmfPresetTargetItem
         {
-            public string Key { get; set; } = string.Empty;
+            public ToneTarget Target { get; set; } = ToneTarget.None;
             public string DisplayName { get; set; } = string.Empty;
             public IReadOnlyList<ChannelBox> Channels { get; set; } = Array.Empty<ChannelBox>();
             public bool ClearPageStateAfterSend { get; set; }
@@ -183,7 +183,7 @@ namespace dvmconsole
 
                 selectedTarget = value;
                 if (selectedPreset != null && selectedTarget != null)
-                    selectedPreset.TargetResourceKey = selectedTarget.Key;
+                    selectedPreset.Target = selectedTarget.Target;
 
                 PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(SelectedTarget)));
             }
@@ -231,7 +231,7 @@ namespace dvmconsole
             {
                 Id = Guid.NewGuid().ToString("N"),
                 DisplayName = "New DTMF Preset",
-                TargetResourceKey = SelectedTarget?.Key ?? string.Empty
+                Target = SelectedTarget?.Target
             };
             item.Steps.Add(new DtmfPresetStepItem { Kind = SettingsManager.DTMF_PRESET_STEP_KIND_DIGIT, Digit = "1", DurationSeconds = SettingsManager.TONE_PRESET_MIN_DURATION_SECONDS });
 
@@ -397,7 +397,7 @@ namespace dvmconsole
             {
                 Id = string.IsNullOrWhiteSpace(preset.Id) ? Guid.NewGuid().ToString("N") : preset.Id,
                 DisplayName = string.IsNullOrWhiteSpace(preset.DisplayName) ? "DTMF Preset" : preset.DisplayName.Trim(),
-                TargetResourceKey = preset.TargetResourceKey
+                Target = preset.Target
             };
 
             foreach (DtmfPresetStepItem step in steps)
@@ -412,7 +412,7 @@ namespace dvmconsole
             {
                 Id = string.IsNullOrWhiteSpace(config?.Id) ? Guid.NewGuid().ToString("N") : config.Id,
                 DisplayName = string.IsNullOrWhiteSpace(config?.DisplayName) ? "DTMF Preset" : config.DisplayName,
-                TargetResourceKey = config?.TargetResourceKey ?? string.Empty
+                Target = config?.Target
             };
 
             foreach (SettingsManager.DtmfPresetStep step in config?.Steps ?? new List<SettingsManager.DtmfPresetStep>())
@@ -434,10 +434,9 @@ namespace dvmconsole
             if (preset == null)
                 return Targets.FirstOrDefault();
 
-            if (!string.IsNullOrWhiteSpace(preset.TargetResourceKey))
+            if (preset.Target.ResourceKey.Length > 0)
             {
-                return Targets.FirstOrDefault(target =>
-                    string.Equals(target.Key, preset.TargetResourceKey, StringComparison.OrdinalIgnoreCase));
+                return Targets.FirstOrDefault(target => target.Target == preset.Target);
             }
 
             return selectedTarget ?? Targets.FirstOrDefault();
