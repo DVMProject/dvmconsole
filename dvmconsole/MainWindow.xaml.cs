@@ -359,6 +359,7 @@ namespace dvmconsole
             patchGroupsWindow.GroupEnabledStatesCommitted += PatchGroupsWindow_GroupEnabledStatesCommitted;
             patchGroupsWindow.PatchPttStateChanged += PatchGroupsWindow_PatchPttStateChanged;
             patchGroupsWindow.AlertToneTargetStateChanged += PatchGroupsWindow_AlertToneTargetStateChanged;
+            patchGroupsWindow.KeyDown += Console_KeyDown;
             patchManager = new PatchManager(
                 BeginPatchForwardOnUiThread,
                 EndPatchForwardOnUiThread,
@@ -504,7 +505,7 @@ namespace dvmconsole
             elementToTabMap.Clear();
             
             // Create tabs from zones
-            if (Codeplug.Zones != null && Codeplug.Zones.Count > 0)
+            if (Codeplug?.Zones != null && Codeplug.Zones.Count > 0)
             {
                 List<Codeplug.Zone> zones = Codeplug.Zones
                     .Where(zone => !string.IsNullOrWhiteSpace(zone?.Name))
@@ -1056,6 +1057,8 @@ namespace dvmconsole
         /// </summary>
         private void EnableControls()
         {
+            menuReloadCodeplug.IsEnabled = true;
+            menuCloseCodeplug.IsEnabled = true;
             btnGlobalPtt.IsEnabled = true;
             btnAlert1.IsEnabled = true;
             btnAlert2.IsEnabled = true;
@@ -1096,6 +1099,8 @@ namespace dvmconsole
             StopAllPatchPttTargets();
             DisableCommandControls();
 
+            menuReloadCodeplug.IsEnabled = false;
+            menuCloseCodeplug.IsEnabled = false;
             btnGlobalPtt.IsEnabled = false;
             btnAlert1.IsEnabled = false;
             btnAlert2.IsEnabled = false;
@@ -1118,7 +1123,7 @@ namespace dvmconsole
         /// <returns>True only if the requested codeplug became active.</returns>
         private async Task<bool> LoadCodeplug(string filePath)
         {
-            if (isShuttingDown || isReloadingResources || isReadingCodeplug)
+            if (!CanChangeCodeplug)
                 return false;
 
             Codeplug candidate;
@@ -1146,9 +1151,21 @@ namespace dvmconsole
                 isReadingCodeplug = false;
             }
 
-            if (!isShuttingDown)
-                await ReloadResourcesAsync((_, _) => LoadCodeplugCore(candidate));
-            return !isShuttingDown && ReferenceEquals(Codeplug, candidate);
+            if (isShuttingDown || isReloadingResources)
+                return false;
+
+            bool reload = string.Equals(Codeplug?.SourcePath, candidate.SourcePath, StringComparison.OrdinalIgnoreCase);
+            string tabName = reload && resourceTabs.SelectedItem is TabItem tab ? GetTabDisplayName(tab) : null;
+            await ReloadResourcesAsync((channels, streams) =>
+            {
+                LoadCodeplugCore(candidate, reload ? channels : null, reload ? streams : null);
+                SelectResourceTabByName(tabName);
+            });
+            if (isShuttingDown || !ReferenceEquals(Codeplug, candidate))
+                return false;
+
+            noSaveSettingsOnClose = false;
+            return true;
         }
 
         /// <summary>Quiesces old resources before replacing their configuration or widgets.</summary>
@@ -1242,7 +1259,7 @@ namespace dvmconsole
         private async Task StopResourceActivityAsync()
         {
             TryResourceCleanup(() => callHistoryWindow?.ClearPageAlerts());
-            TryResourceCleanup(ReleaseAllOperatorPttInputs);
+            TryResourceCleanup(() => ReleaseAllOperatorPttInputs());
             TryResourceCleanup(StopOperatorPttTimers);
             TryResourceCleanup(StopAllTonePlayback);
             Task[] tones;
@@ -1289,9 +1306,10 @@ namespace dvmconsole
             catch (Exception ex) { Log.StackTrace(ex, false); }
         }
 
-        private void LoadCodeplugCore(Codeplug candidate)
+        private void LoadCodeplugCore(Codeplug candidate, List<string> activeChannels = null, List<string> activeStreams = null)
         {
             Log.Startup("Loading codeplug");
+            keyStatusWindow?.Close();
             ClearNxdnKeys();
             ClearLocalKeys();
             DisableControls();
@@ -1320,7 +1338,7 @@ namespace dvmconsole
                 Log.Startup("Building resource widgets");
 
                 // generate widgets and enable controls
-                GenerateChannelWidgetsCore(new List<string>(), new List<string>());
+                GenerateChannelWidgetsCore(activeChannels, activeStreams);
                 UpdatePatchMemberIndicators(FilterPatchMemberships(memberships), patchGroupEnabledStates);
                 UpdateMultiSelectIndicators(FilterMultiSelectMemberships(memberships));
                 UpdateTarIndicators();
@@ -1339,23 +1357,33 @@ namespace dvmconsole
             {
                 ClearRuntimeSelectedResourcesForWidgetRebuild();
                 ClearResourceWidgets();
-                Codeplug = null;
-                ClearLocalKeys();
-                ClearNxdnKeys();
-                patchGroupsWindow.SetPatchGroups(null, null);
-                patchGroupModes = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
-                patchGroupEnabledStates = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
-                currentPatchMemberships = new Dictionary<string, List<SettingsManager.PatchTalkgroupMember>>();
-                patchManager.ApplyMemberships(new Dictionary<string, List<SettingsManager.PatchTalkgroupMember>>(), patchGroupModes);
-                PublishActiveGroups(publishImmediately: true, reason: "codeplug unloaded");
-                UpdatePatchMemberIndicators(new Dictionary<string, List<SettingsManager.PatchTalkgroupMember>>(), new Dictionary<string, bool>());
-                UpdateMultiSelectIndicators(new Dictionary<string, List<SettingsManager.PatchTalkgroupMember>>());
-                UpdateTarIndicators();
-                if (patchGroupsWindow.Visibility == Visibility.Visible)
-                    patchGroupsWindow.Hide();
-                DisableControls();
+                ClearCodeplugState();
                 throw;
             }
+        }
+
+        /// <summary>Clear runtime state without removing the codeplug's saved settings.</summary>
+        private void ClearCodeplugState()
+        {
+            Codeplug = null;
+            keyStatusWindow?.Close();
+            ClearLocalKeys();
+            ClearNxdnKeys();
+            patchGroupsWindow.SetPatchGroups(null, null);
+            patchGroupsWindow.SetMembershipContext(null);
+            patchGroupModes = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
+            patchGroupEnabledStates = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
+            currentPatchMemberships = new Dictionary<string, List<SettingsManager.PatchTalkgroupMember>>();
+            activeAlertToneGroupTargets.Clear();
+            patchManager.ApplyMemberships(currentPatchMemberships, patchGroupModes);
+            PublishActiveGroups(publishImmediately: true, reason: "codeplug unloaded");
+            UpdatePatchMemberIndicators(currentPatchMemberships, patchGroupEnabledStates);
+            UpdateMultiSelectIndicators(currentPatchMemberships);
+            UpdateTarIndicators();
+            if (patchGroupsWindow.IsVisible)
+                patchGroupsWindow.Hide();
+            DisableControls();
+            CreateTabsFromCodeplug();
         }
 
         /// <summary>
@@ -5075,14 +5103,17 @@ namespace dvmconsole
         /// <param name="e"></param>
         private async void OpenCodeplug_Click(object sender, RoutedEventArgs e)
         {
+            if (!CanChangeCodeplug)
+                return;
+
             OpenFileDialog openFileDialog = new OpenFileDialog
             {
-                Filter = "Codeplug Files (*.yml)|*.yml|All Files (*.*)|*.*",
+                Filter = "Codeplug Files (*.yml;*.yaml)|*.yml;*.yaml|All Files (*.*)|*.*",
                 Title = "Open Codeplug"
             };
 
-            if (openFileDialog.ShowDialog() == true && await LoadCodeplug(openFileDialog.FileName))
-                noSaveSettingsOnClose = false;
+            if (openFileDialog.ShowDialog(this) == true)
+                await LoadCodeplug(openFileDialog.FileName);
         }
 
         /// <summary>

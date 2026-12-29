@@ -6,6 +6,14 @@ This page summarizes user-facing settings in the console.
 
 # File Menu
 
+## Codeplugs
+
+- **Open Codeplug** (`Ctrl+O`): choose a file, or drop one `.yml` or `.yaml` file onto the main window.
+- **Reload Codeplug** (`Ctrl+R`): read the current file again. Console reconnects and restores the current tab and active resources when they still exist.
+- **Close Codeplug** (`Ctrl+W`): disconnect all systems and return to the startup view. The file and saved layout are kept, but Console will not reopen the codeplug on the next launch.
+
+If a file fails validation, Console shows an error and keeps the current codeplug active.
+
 ## Import / Export Settings
 
 Transfers saved user preferences, globally or for selected resources. Scoped imports leave unrelated resources and groups alone. Invalid or failed imports leave the existing settings unchanged.
@@ -217,6 +225,10 @@ Keeps the console above other windows.
 ---
 
 # Radio Menu
+
+## Release All PTT
+
+Press `Esc` in the main window or Groups to unkey all operator PTTs, including toggled, fixed, GPIO, patch and multi-select PTTs. This does not disable patch forwarding. Release any held PTT key or switch before pressing it again.
 
 ## Groups
 
